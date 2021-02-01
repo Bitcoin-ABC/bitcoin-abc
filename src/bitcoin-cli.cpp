@@ -51,6 +51,7 @@ const std::function<std::string(const char *)> G_TRANSLATION_FUN = nullptr;
 
 static const char DEFAULT_RPCCONNECT[] = "127.0.0.1";
 static const int DEFAULT_HTTP_CLIENT_TIMEOUT = 900;
+static constexpr int DEFAULT_WAIT_CLIENT_TIMEOUT = 0;
 static const bool DEFAULT_NAMED = false;
 static const int CONTINUE_EXECUTION = -1;
 /** Default number of blocks to generate for RPC generatetoaddress. */
@@ -125,6 +126,11 @@ static void SetupCliArgs(ArgsManager &argsman) {
                    ArgsManager::ALLOW_ANY | ArgsManager::NETWORK_ONLY,
                    OptionsCategory::OPTIONS);
     argsman.AddArg("-rpcwait", "Wait for RPC server to start",
+                   ArgsManager::ALLOW_ANY, OptionsCategory::OPTIONS);
+    argsman.AddArg("-rpcwaittimeout=<n>",
+                   strprintf("Timeout in seconds to wait for the RPC server to "
+                             "start, or 0 for no timeout. (default: %d)",
+                             DEFAULT_WAIT_CLIENT_TIMEOUT),
                    ArgsManager::ALLOW_ANY, OptionsCategory::OPTIONS);
     argsman.AddArg("-rpcuser=<user>", "Username for JSON-RPC connections",
                    ArgsManager::ALLOW_ANY, OptionsCategory::OPTIONS);
@@ -871,6 +877,10 @@ ConnectAndCallRPC(BaseRequestHandler *rh, const std::string &strMethod,
     UniValue response(UniValue::VOBJ);
     // Execute and handle connection failures with -rpcwait.
     const bool fWait = gArgs.GetBoolArg("-rpcwait", false);
+    const int timeout =
+        gArgs.GetIntArg("-rpcwaittimeout", DEFAULT_WAIT_CLIENT_TIMEOUT);
+    const auto deadline{GetTime<std::chrono::microseconds>() + 1s * timeout};
+
     do {
         try {
             response = CallRPC(rh, strMethod, args, rpcwallet);
@@ -882,9 +892,13 @@ ConnectAndCallRPC(BaseRequestHandler *rh, const std::string &strMethod,
                 }
             }
             break; // Connection succeeded, no need to retry.
-        } catch (const CConnectionFailed &) {
-            if (fWait) {
-                UninterruptibleSleep(std::chrono::milliseconds{1000});
+        } catch (const CConnectionFailed &e) {
+            const auto now{GetTime<std::chrono::microseconds>()};
+            if (fWait && (timeout <= 0 || now < deadline)) {
+                UninterruptibleSleep(1s);
+            } else if (fWait) {
+                throw CConnectionFailed(
+                    strprintf("timeout on transient error: %s", e.what()));
             } else {
                 throw;
             }
