@@ -324,18 +324,15 @@ bool KnapsackSolver(const Amount nTargetValue, std::vector<OutputGroup> &groups,
         }
 
         if (LogAcceptCategory(BCLog::SELECTCOINS, BCLog::Level::Debug)) {
-            /* Continued */
-            LogPrintToBeContinued(BCLog::SELECTCOINS,
-                                  "SelectCoins() best subset: ");
+            std::string log_message{"Coin selection best subset: "};
             for (size_t i = 0; i < applicable_groups.size(); i++) {
                 if (vfBest[i]) {
-                    /* Continued */
-                    LogPrintToBeContinued(
-                        BCLog::SELECTCOINS, "%s ",
-                        FormatMoney(applicable_groups[i].m_value));
+                    log_message += strprintf(
+                        "%s ", FormatMoney(applicable_groups[i].m_value));
                 }
             }
-            LogDebug(BCLog::SELECTCOINS, "total %s\n", FormatMoney(nBest));
+            LogDebug(BCLog::SELECTCOINS, "%stotal %s\n", log_message,
+                     FormatMoney(nBest));
         }
     }
 
