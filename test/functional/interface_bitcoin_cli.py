@@ -427,16 +427,17 @@ class TestBitcoinCli(BitcoinTestFramework):
         assert_equal(blocks, BLOCKS + 25)
 
         self.log.info(
-            "Test -rpcwait option waits at most -rpcwaittimeout seconds for startup"
+            "Test -rpcwait option waits at least -rpcwaittimeout seconds for startup"
         )
         self.stop_node(0)  # stop the node so we time out
-        start_time = time.time()
+        # match bitcoin-cli steady_clock so the floor measures real wait
+        start_time = time.monotonic()
         assert_raises_process_error(
             1,
             "Could not connect to the server",
-            self.nodes[0].cli("-rpcwait", "-rpcwaittimeout=5").echo,
+            self.nodes[0].cli("-rpcwait", "-rpcwaittimeout=1").echo,
         )
-        assert_greater_than_or_equal(time.time(), start_time + 5)
+        assert_greater_than_or_equal(time.monotonic() - start_time, 1)
 
 
 if __name__ == "__main__":

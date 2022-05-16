@@ -482,8 +482,6 @@ private:
         const double milliseconds{round(1000 * seconds)};
         return milliseconds > 999999 ? "-" : ToString(milliseconds);
     }
-    const int64_t m_time_now{
-        TicksSinceEpoch<std::chrono::seconds>(CliClock::now())};
 
 public:
     static constexpr int ID_PEERINFO = 0;
@@ -519,6 +517,8 @@ public:
             throw std::runtime_error("-netinfo requires bitcoind server to be "
                                      "running v0.23.0 and up");
         }
+        const int64_t time_now{
+            TicksSinceEpoch<std::chrono::seconds>(CliClock::now())};
 
         // Count peer connection totals, and if DetailsRequested(), store peer
         // data in a vector of structs.
@@ -565,7 +565,7 @@ public:
                 const std::string addr{peer["addr"].get_str()};
                 const std::string age{
                     conn_time == 0 ? ""
-                                   : ToString((m_time_now - conn_time) / 60)};
+                                   : ToString((time_now - conn_time) / 60)};
                 const std::string sub_version{peer["subver"].get_str()};
                 m_peers.push_back({addr, sub_version, network, age, min_ping,
                                    ping, last_blck, last_recv, last_send,
@@ -610,15 +610,15 @@ public:
                     PingTimeToString(peer.min_ping),
                     PingTimeToString(peer.ping),
                     peer.last_send == 0 ? ""
-                                        : ToString(m_time_now - peer.last_send),
+                                        : ToString(time_now - peer.last_send),
                     peer.last_recv == 0 ? ""
-                                        : ToString(m_time_now - peer.last_recv),
+                                        : ToString(time_now - peer.last_recv),
                     peer.last_trxn == 0
                         ? ""
-                        : ToString((m_time_now - peer.last_trxn) / 60),
+                        : ToString((time_now - peer.last_trxn) / 60),
                     peer.last_blck == 0
                         ? ""
-                        : ToString((m_time_now - peer.last_blck) / 60),
+                        : ToString((time_now - peer.last_blck) / 60),
                     // variable spacing
                     m_max_age_length, peer.age,
                     // variable spacing
@@ -879,7 +879,7 @@ ConnectAndCallRPC(BaseRequestHandler *rh, const std::string &strMethod,
     const bool fWait = gArgs.GetBoolArg("-rpcwait", false);
     const int timeout =
         gArgs.GetIntArg("-rpcwaittimeout", DEFAULT_WAIT_CLIENT_TIMEOUT);
-    const auto deadline{GetTime<std::chrono::microseconds>() + 1s * timeout};
+    const auto deadline{std::chrono::steady_clock::now() + 1s * timeout};
 
     do {
         try {
@@ -893,8 +893,8 @@ ConnectAndCallRPC(BaseRequestHandler *rh, const std::string &strMethod,
             }
             break; // Connection succeeded, no need to retry.
         } catch (const CConnectionFailed &e) {
-            const auto now{GetTime<std::chrono::microseconds>()};
-            if (fWait && (timeout <= 0 || now < deadline)) {
+            if (fWait &&
+                (timeout <= 0 || std::chrono::steady_clock::now() < deadline)) {
                 UninterruptibleSleep(1s);
             } else if (fWait) {
                 throw CConnectionFailed(
