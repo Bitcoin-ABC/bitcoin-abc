@@ -102,8 +102,7 @@ void TorControlConnection::readcb(struct bufferevent *bev, void *ctx) {
                     self->reply_handlers.front()(*self, self->message);
                     self->reply_handlers.pop_front();
                 } else {
-                    LogDebug(BCLog::TOR,
-                             "tor: Received unexpected sync reply %i\n",
+                    LogDebug(BCLog::TOR, "Received unexpected sync reply %i\n",
                              self->message.code);
                 }
             }
@@ -124,14 +123,13 @@ void TorControlConnection::eventcb(struct bufferevent *bev, short what,
                                    void *ctx) {
     TorControlConnection *self = static_cast<TorControlConnection *>(ctx);
     if (what & BEV_EVENT_CONNECTED) {
-        LogDebug(BCLog::TOR, "tor: Successfully connected!\n");
+        LogDebug(BCLog::TOR, "Successfully connected!\n");
         self->connected(*self);
     } else if (what & (BEV_EVENT_EOF | BEV_EVENT_ERROR)) {
         if (what & BEV_EVENT_ERROR) {
-            LogDebug(BCLog::TOR,
-                     "tor: Error connecting to Tor control socket\n");
+            LogDebug(BCLog::TOR, "Error connecting to Tor control socket\n");
         } else {
-            LogDebug(BCLog::TOR, "tor: End of stream\n");
+            LogDebug(BCLog::TOR, "End of stream\n");
         }
         self->Disconnect();
         self->disconnected(*self);
@@ -369,7 +367,7 @@ TorController::TorController(struct event_base *_base,
     // Read service private key if cached
     std::pair<bool, std::string> pkf = ReadBinaryFile(GetPrivateKeyFile());
     if (pkf.first) {
-        LogDebug(BCLog::TOR, "tor: Reading cached private key from %s\n",
+        LogDebug(BCLog::TOR, "Reading cached private key from %s\n",
                  fs::PathToString(GetPrivateKeyFile()));
         private_key = pkf.second;
     }
@@ -416,7 +414,7 @@ void TorController::get_socks_cb(TorControlConnection &_conn,
             }
         }
         if (!socks_location.empty()) {
-            LogDebug(BCLog::TOR, "tor: Get SOCKS port command yielded %s\n",
+            LogDebug(BCLog::TOR, "Get SOCKS port command yielded %s\n",
                      socks_location);
         } else {
             LogPrintf("tor: Get SOCKS port command returned nothing\n");
@@ -440,7 +438,7 @@ void TorController::get_socks_cb(TorControlConnection &_conn,
     }
 
     Assume(resolved.IsValid());
-    LogDebug(BCLog::TOR, "tor: Configuring onion proxy for %s\n",
+    LogDebug(BCLog::TOR, "Configuring onion proxy for %s\n",
              resolved.ToStringAddrPort());
 
     // With m_randomize_credentials = true, generates unique SOCKS credentials
@@ -483,7 +481,7 @@ void TorController::add_onion_cb(TorControlConnection &_conn,
                                  const TorControlReply &reply,
                                  bool pow_was_enabled) {
     if (reply.code == TOR_REPLY_OK) {
-        LogDebug(BCLog::TOR, "tor: ADD_ONION successful (PoW defenses %s)\n",
+        LogDebug(BCLog::TOR, "ADD_ONION successful (PoW defenses %s)\n",
                  pow_was_enabled ? "enabled" : "disabled");
         for (const std::string &s : reply.lines) {
             std::map<std::string, std::string> m = ParseTorReplyMapping(s);
@@ -507,7 +505,7 @@ void TorController::add_onion_cb(TorControlConnection &_conn,
         LogInfo("Got tor service ID %s, advertising service %s\n", service_id,
                 service.ToStringAddrPort());
         if (WriteBinaryFile(GetPrivateKeyFile(), private_key)) {
-            LogDebug(BCLog::TOR, "tor: Cached service private key to %s\n",
+            LogDebug(BCLog::TOR, "Cached service private key to %s\n",
                      fs::PathToString(GetPrivateKeyFile()));
         } else {
             LogPrintf("tor: Error writing service private key to %s\n",
@@ -520,7 +518,7 @@ void TorController::add_onion_cb(TorControlConnection &_conn,
                   "probably need to upgrade Tor)\n");
     } else if (pow_was_enabled && reply.code == TOR_REPLY_SYNTAX_ERROR) {
         LogDebug(BCLog::TOR,
-                 "tor: ADD_ONION failed with PoW defenses, retrying without\n");
+                 "ADD_ONION failed with PoW defenses, retrying without\n");
         _conn.Command(
             MakeAddOnionCmd(private_key, m_target.ToStringAddrPort(),
                             /*enable_pow=*/false),
@@ -535,7 +533,7 @@ void TorController::add_onion_cb(TorControlConnection &_conn,
 void TorController::auth_cb(TorControlConnection &_conn,
                             const TorControlReply &reply) {
     if (reply.code == TOR_REPLY_OK) {
-        LogDebug(BCLog::TOR, "tor: Authentication successful\n");
+        LogDebug(BCLog::TOR, "Authentication successful\n");
 
         // Now that we know Tor is running setup the proxy for onion addresses
         // if -onion isn't set to something else.
@@ -597,7 +595,7 @@ void TorController::authchallenge_cb(TorControlConnection &_conn,
                                      const TorControlReply &reply) {
     if (reply.code == TOR_REPLY_OK) {
         LogDebug(BCLog::TOR,
-                 "tor: SAFECOOKIE authentication challenge successful\n");
+                 "SAFECOOKIE authentication challenge successful\n");
         std::pair<std::string, std::string> l =
             SplitTorReplyLine(reply.lines[0]);
         if (l.first == "AUTHCHALLENGE") {
@@ -610,8 +608,7 @@ void TorController::authchallenge_cb(TorControlConnection &_conn,
             }
             std::vector<uint8_t> serverHash = ParseHex(m["SERVERHASH"]);
             std::vector<uint8_t> serverNonce = ParseHex(m["SERVERNONCE"]);
-            LogDebug(BCLog::TOR,
-                     "tor: AUTHCHALLENGE ServerHash %s ServerNonce %s\n",
+            LogDebug(BCLog::TOR, "AUTHCHALLENGE ServerHash %s ServerNonce %s\n",
                      HexStr(serverHash), HexStr(serverNonce));
             if (serverNonce.size() != 32) {
                 LogPrintf(
@@ -672,14 +669,13 @@ void TorController::protocolinfo_cb(TorControlConnection &_conn,
                     ParseTorReplyMapping(l.second);
                 std::map<std::string, std::string>::iterator i;
                 if ((i = m.find("Tor")) != m.end()) {
-                    LogDebug(BCLog::TOR, "tor: Connected to Tor version %s\n",
+                    LogDebug(BCLog::TOR, "Connected to Tor version %s\n",
                              i->second);
                 }
             }
         }
         for (const std::string &s : methods) {
-            LogDebug(BCLog::TOR, "tor: Supported authentication method: %s\n",
-                     s);
+            LogDebug(BCLog::TOR, "Supported authentication method: %s\n", s);
         }
         // Prefer NULL, otherwise SAFECOOKIE. If a password is provided, use
         // HASHEDPASSWORD
@@ -690,8 +686,7 @@ void TorController::protocolinfo_cb(TorControlConnection &_conn,
         std::string torpassword = gArgs.GetArg("-torpassword", "");
         if (!torpassword.empty()) {
             if (methods.count("HASHEDPASSWORD")) {
-                LogDebug(BCLog::TOR,
-                         "tor: Using HASHEDPASSWORD authentication\n");
+                LogDebug(BCLog::TOR, "Using HASHEDPASSWORD authentication\n");
                 ReplaceAll(torpassword, "\"", "\\\"");
                 _conn.Command("AUTHENTICATE \"" + torpassword + "\"",
                               std::bind(&TorController::auth_cb, this,
@@ -702,14 +697,14 @@ void TorController::protocolinfo_cb(TorControlConnection &_conn,
                           "HASHEDPASSWORD authentication is not available\n");
             }
         } else if (methods.count("NULL")) {
-            LogDebug(BCLog::TOR, "tor: Using NULL authentication\n");
+            LogDebug(BCLog::TOR, "Using NULL authentication\n");
             _conn.Command("AUTHENTICATE", std::bind(&TorController::auth_cb,
                                                     this, std::placeholders::_1,
                                                     std::placeholders::_2));
         } else if (methods.count("SAFECOOKIE")) {
             // Cookie: hexdump -e '32/1 "%02x""\n"'  ~/.tor/control_auth_cookie
             LogDebug(BCLog::TOR,
-                     "tor: Using SAFECOOKIE authentication, "
+                     "Using SAFECOOKIE authentication, "
                      "reading cookie authentication from %s\n",
                      cookiefile);
             std::pair<bool, std::string> status_cookie =
@@ -773,7 +768,7 @@ void TorController::disconnected_cb(TorControlConnection &_conn) {
     }
 
     LogDebug(BCLog::TOR,
-             "tor: Not connected to Tor control port %s, trying to reconnect\n",
+             "Not connected to Tor control port %s, trying to reconnect\n",
              m_tor_control_center);
 
     // Single-shot timer for reconnect. Use exponential backoff.

@@ -9,6 +9,5 @@
 #include <zmq.h>
 
 void zmqError(const char *str) {
-    LogDebug(BCLog::ZMQ, "zmq: Error: %s, errno=%s\n", str,
-             zmq_strerror(errno));
+    LogDebug(BCLog::ZMQ, "Error: %s, errno=%s\n", str, zmq_strerror(errno));
 }

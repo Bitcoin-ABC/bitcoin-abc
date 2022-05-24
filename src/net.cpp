@@ -1748,7 +1748,7 @@ bool CConnman::GetTryNewOutboundPeer() const {
 
 void CConnman::SetTryNewOutboundPeer(bool flag) {
     m_try_another_outbound_peer = flag;
-    LogDebug(BCLog::NET, "net: setting try another outbound peer=%s\n",
+    LogDebug(BCLog::NET, "setting try another outbound peer=%s\n",
              flag ? "true" : "false");
 }
 

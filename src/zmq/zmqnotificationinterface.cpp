@@ -85,9 +85,9 @@ std::unique_ptr<CZMQNotificationInterface> CZMQNotificationInterface::Create(
 bool CZMQNotificationInterface::Initialize() {
     int major = 0, minor = 0, patch = 0;
     zmq_version(&major, &minor, &patch);
-    LogDebug(BCLog::ZMQ, "zmq: version %d.%d.%d\n", major, minor, patch);
+    LogDebug(BCLog::ZMQ, "version %d.%d.%d\n", major, minor, patch);
 
-    LogDebug(BCLog::ZMQ, "zmq: Initialize notification interface\n");
+    LogDebug(BCLog::ZMQ, "Initialize notification interface\n");
     assert(!pcontext);
 
     pcontext = zmq_ctx_new();
@@ -99,10 +99,10 @@ bool CZMQNotificationInterface::Initialize() {
 
     for (auto &notifier : notifiers) {
         if (notifier->Initialize(pcontext)) {
-            LogDebug(BCLog::ZMQ, "zmq: Notifier %s ready (address = %s)\n",
+            LogDebug(BCLog::ZMQ, "Notifier %s ready (address = %s)\n",
                      notifier->GetType(), notifier->GetAddress());
         } else {
-            LogDebug(BCLog::ZMQ, "zmq: Notifier %s failed (address = %s)\n",
+            LogDebug(BCLog::ZMQ, "Notifier %s failed (address = %s)\n",
                      notifier->GetType(), notifier->GetAddress());
             return false;
         }
@@ -113,10 +113,10 @@ bool CZMQNotificationInterface::Initialize() {
 
 // Called during shutdown sequence
 void CZMQNotificationInterface::Shutdown() {
-    LogDebug(BCLog::ZMQ, "zmq: Shutdown notification interface\n");
+    LogDebug(BCLog::ZMQ, "Shutdown notification interface\n");
     if (pcontext) {
         for (auto &notifier : notifiers) {
-            LogDebug(BCLog::ZMQ, "zmq: Shutdown notifier %s at %s\n",
+            LogDebug(BCLog::ZMQ, "Shutdown notifier %s at %s\n",
                      notifier->GetType(), notifier->GetAddress());
             notifier->Shutdown();
         }
