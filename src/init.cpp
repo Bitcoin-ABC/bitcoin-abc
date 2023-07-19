@@ -1121,8 +1121,10 @@ void SetupServerArgs(NodeContext &node) {
     argsman.AddArg(
         "-torcontrol=<ip>:<port>",
         strprintf(
-            "Tor control port to use if onion listening enabled (default: %s)",
-            DEFAULT_TOR_CONTROL),
+            "Tor control host and port to use if onion listening enabled "
+            "(default: %s). If no port is specified, the default port of %i "
+            "will be used.",
+            DEFAULT_TOR_CONTROL, DEFAULT_TOR_CONTROL_PORT),
         ArgsManager::ALLOW_ANY, OptionsCategory::CONNECTION);
     argsman.AddArg("-torpassword=<pass>",
                    "Tor control port password (default: empty)",

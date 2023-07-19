@@ -44,9 +44,11 @@
 
 using util::ReplaceAll;
 using util::SplitString;
+using util::ToString;
 
-/** Default control port */
-const std::string DEFAULT_TOR_CONTROL = "127.0.0.1:9051";
+/** Default control ip and port */
+const std::string DEFAULT_TOR_CONTROL =
+    "127.0.0.1:" + ToString(DEFAULT_TOR_CONTROL_PORT);
 /** Tor cookie size (from control-spec.txt) */
 static const int TOR_COOKIE_SIZE = 32;
 /** Size of client/server nonce for SAFECOOKIE */
@@ -151,7 +153,7 @@ bool TorControlConnection::Connect(const std::string &tor_control_center,
     }
 
     const std::optional<CService> control_service{
-        Lookup(tor_control_center, 9051, fNameLookup)};
+        Lookup(tor_control_center, DEFAULT_TOR_CONTROL_PORT, fNameLookup)};
     if (!control_service.has_value()) {
         LogPrintf("tor: Failed to look up control center %s\n",
                   tor_control_center);
