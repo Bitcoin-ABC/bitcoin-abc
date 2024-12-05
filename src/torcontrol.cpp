@@ -398,7 +398,7 @@ void TorController::get_socks_cb(TorControlConnection &_conn,
     std::string socks_location;
     if (reply.code == TOR_REPLY_OK) {
         for (const auto &line : reply.lines) {
-            if (0 == line.compare(0, 20, "net/listeners/socks=")) {
+            if (line.starts_with("net/listeners/socks=")) {
                 const std::string port_list_str = line.substr(20);
                 std::vector<std::string> port_list =
                     SplitString(port_list_str, ' ');
@@ -415,7 +415,7 @@ void TorController::get_socks_cb(TorControlConnection &_conn,
                         }
                     }
                     socks_location = portstr;
-                    if (0 == portstr.compare(0, 10, "127.0.0.1:")) {
+                    if (portstr.starts_with("127.0.0.1:")) {
                         // Prefer localhost - ignore other ports
                         break;
                     }

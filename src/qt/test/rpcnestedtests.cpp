@@ -71,14 +71,14 @@ void RPCNestedTests::rpcNestedTests() {
         ")[hash], true)");
 
     RPCConsole::RPCExecuteCommandLine(m_node, result, "getblockchaininfo");
-    QVERIFY(result.substr(0, 1) == "{");
+    QVERIFY(result.starts_with("{"));
 
     RPCConsole::RPCExecuteCommandLine(m_node, result, "getblockchaininfo()");
-    QVERIFY(result.substr(0, 1) == "{");
+    QVERIFY(result.starts_with("{"));
 
     // Whitespace at the end will be tolerated.
     RPCConsole::RPCExecuteCommandLine(m_node, result, "getblockchaininfo ");
-    QVERIFY(result.substr(0, 1) == "{");
+    QVERIFY(result.starts_with("{"));
 
     // Quote path identifier are allowed, but look after a child containing the
     // quotes in the key.

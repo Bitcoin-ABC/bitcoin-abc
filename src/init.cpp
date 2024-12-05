@@ -2480,7 +2480,7 @@ bool AppInitMain(Config &config, RPCServer &rpcServer,
                 // Allow unix domain sockets for some options e.g.
                 // unix:/some/file/path
                 if (!supports_unix_socket ||
-                    socket_addr.find(ADDR_PREFIX_UNIX) != 0) {
+                    !socket_addr.starts_with(ADDR_PREFIX_UNIX)) {
                     return InitError(InvalidPortErrMsg(arg, socket_addr));
                 }
 #else

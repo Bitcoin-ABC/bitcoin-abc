@@ -40,8 +40,7 @@ opcodetype ParseOpCode(const std::string &s) {
 
             mapOpNames[strName] = static_cast<opcodetype>(op);
             // Convenience: OP_ADD and just ADD are both recognized:
-            // strName starts with "OP_"
-            if (strName.compare(0, 3, "OP_") == 0) {
+            if (strName.starts_with("OP_")) {
                 mapOpNames[strName.substr(3)] = static_cast<opcodetype>(op);
             }
         }
@@ -103,7 +102,7 @@ CScript ParseScript(const std::string &s) {
         }
 
         // Hex Data
-        if (w.substr(0, 2) == "0x" && w.size() > 2) {
+        if (w.starts_with("0x") && w.size() > 2) {
             if (!IsHex(std::string(w.begin() + 2, w.end()))) {
                 // Should only arrive here for improperly formatted hex values
                 throw std::runtime_error("Hex numbers expected to be formatted "

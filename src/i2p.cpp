@@ -256,7 +256,7 @@ namespace sam {
 
         // Don't log the full "SESSION CREATE ..." because it contains our
         // private key.
-        reply.request = request.substr(0, 14) == "SESSION CREATE"
+        reply.request = request.starts_with("SESSION CREATE")
                             ? "SESSION CREATE ..."
                             : request;
 

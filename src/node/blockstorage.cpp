@@ -523,10 +523,10 @@ void BlockManager::CleanupBlockRevFiles() const {
     for (const auto &file : fs::directory_iterator{m_opts.blocks_dir}) {
         const std::string path = fs::PathToString(file.path().filename());
         if (fs::is_regular_file(file) && path.length() == 12 &&
-            path.substr(8, 4) == ".dat") {
-            if (path.substr(0, 3) == "blk") {
+            path.ends_with(".dat")) {
+            if (path.starts_with("blk")) {
                 mapBlockFiles[path.substr(3, 5)] = file.path();
-            } else if (path.substr(0, 3) == "rev") {
+            } else if (path.starts_with("rev")) {
                 remove(file.path());
             }
         }

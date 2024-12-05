@@ -141,7 +141,7 @@ static bool RPCAuthorized(const std::string &strAuth,
         return false;
     }
 
-    if (strAuth.substr(0, 6) != "Basic ") {
+    if (!strAuth.starts_with("Basic ")) {
         return false;
     }
 

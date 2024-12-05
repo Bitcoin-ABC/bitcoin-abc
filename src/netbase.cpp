@@ -281,7 +281,7 @@ CService LookupNumeric(const std::string &name, uint16_t portDefault,
 
 bool IsUnixSocketPath(const std::string &name) {
 #if HAVE_SOCKADDR_UN
-    if (name.find(ADDR_PREFIX_UNIX) != 0) {
+    if (!name.starts_with(ADDR_PREFIX_UNIX)) {
         return false;
     }
 
