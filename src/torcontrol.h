@@ -42,6 +42,8 @@ CService DefaultOnionServiceTarget();
 static const float RECONNECT_TIMEOUT_START = 1.0;
 /** Exponential backoff configuration - growth factor */
 static const float RECONNECT_TIMEOUT_EXP = 1.5;
+/** Maximum reconnect timeout in seconds to prevent excessive delays */
+static const float RECONNECT_TIMEOUT_MAX = 600.0;
 
 /** Reply from Tor, can be single or multi-line */
 class TorControlReply {
