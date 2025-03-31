@@ -430,7 +430,7 @@ QValidator::State ProxyAddressValidator::validate(QString &input,
     Q_UNUSED(pos);
     // Validate the proxy
     CService serv(LookupNumeric(input.toStdString(), DEFAULT_GUI_PROXY_PORT));
-    Proxy addrProxy = Proxy(serv, true);
+    Proxy addrProxy = Proxy(serv, /*tor_stream_isolation=*/true);
     if (addrProxy.IsValid()) {
         return QValidator::Acceptable;
     }

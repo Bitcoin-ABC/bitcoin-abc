@@ -2565,7 +2565,8 @@ bool AppInitMain(Config &config, RPCServer &rpcServer,
     if (proxyArg != "" && proxyArg != "0") {
         Proxy addrProxy;
         if (IsUnixSocketPath(proxyArg)) {
-            addrProxy = Proxy(proxyArg, proxyRandomize);
+            addrProxy =
+                Proxy(proxyArg, /*tor_stream_isolation=*/proxyRandomize);
         } else {
             const std::optional<CService> proxyAddr{
                 Lookup(proxyArg, 9050, fNameLookup)};
@@ -2574,7 +2575,8 @@ bool AppInitMain(Config &config, RPCServer &rpcServer,
                     _("Invalid -proxy address or hostname: '%s'"), proxyArg));
             }
 
-            addrProxy = Proxy(proxyAddr.value(), proxyRandomize);
+            addrProxy = Proxy(proxyAddr.value(),
+                              /*tor_stream_isolation=*/proxyRandomize);
         }
 
         if (!addrProxy.IsValid()) {
@@ -2609,7 +2611,8 @@ bool AppInitMain(Config &config, RPCServer &rpcServer,
             }
         } else {
             if (IsUnixSocketPath(onionArg)) {
-                onion_proxy = Proxy(onionArg, proxyRandomize);
+                onion_proxy =
+                    Proxy(onionArg, /*tor_stream_isolation=*/proxyRandomize);
             } else {
                 const std::optional<CService> addr{
                     Lookup(onionArg, 9050, fNameLookup)};
@@ -2619,7 +2622,8 @@ bool AppInitMain(Config &config, RPCServer &rpcServer,
                                   onionArg));
                 }
 
-                onion_proxy = Proxy(addr.value(), proxyRandomize);
+                onion_proxy = Proxy(addr.value(),
+                                    /*tor_stream_isolation=*/proxyRandomize);
             }
         }
     }

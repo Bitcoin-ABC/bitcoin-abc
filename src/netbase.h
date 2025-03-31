@@ -66,18 +66,18 @@ bool IsUnixSocketPath(const std::string &name);
 
 class Proxy {
 public:
-    Proxy() : m_is_unix_socket(false), m_randomize_credentials(false) {}
-    explicit Proxy(const CService &_proxy, bool randomize_credentials = false)
+    Proxy() : m_is_unix_socket(false), m_tor_stream_isolation(false) {}
+    explicit Proxy(const CService &_proxy, bool tor_stream_isolation = false)
         : proxy(_proxy), m_is_unix_socket(false),
-          m_randomize_credentials(randomize_credentials) {}
-    explicit Proxy(const std::string path, bool randomize_credentials = false)
+          m_tor_stream_isolation(tor_stream_isolation) {}
+    explicit Proxy(const std::string path, bool tor_stream_isolation = false)
         : m_unix_socket_path(path), m_is_unix_socket(true),
-          m_randomize_credentials(randomize_credentials) {}
+          m_tor_stream_isolation(tor_stream_isolation) {}
 
     CService proxy;
     std::string m_unix_socket_path;
     bool m_is_unix_socket;
-    bool m_randomize_credentials;
+    bool m_tor_stream_isolation;
 
     bool IsValid() const {
         if (m_is_unix_socket) {
