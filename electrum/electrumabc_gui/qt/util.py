@@ -1340,6 +1340,21 @@ def copy_to_clipboard(
         QtWidgets.QToolTip.showText(QCursor.pos(), tooltip, widget)
 
 
+def common_prefix(strings: list[str]) -> str:
+    """
+    Longest common prefix of strings, compared character by character.
+    https://github.com/python/cpython/blob/957f9fe162398fceeaa9ddba8b40046b8a03176d/Lib/genericpath.py#L115
+    """
+    if not strings:
+        return ""
+    s1 = min(strings)
+    s2 = max(strings)
+    for i, c in enumerate(s1):
+        if c != s2[i]:
+            return s1[:i]
+    return s1
+
+
 if __name__ == "__main__":
     app = QtWidgets.QApplication([])
     t = WaitingDialog(

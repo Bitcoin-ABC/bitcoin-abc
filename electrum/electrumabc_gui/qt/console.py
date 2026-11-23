@@ -1,6 +1,5 @@
 # source: http://stackoverflow.com/questions/2758159/how-to-embed-a-python-interpreter-in-a-pyqt-widget
 
-import os
 import re
 import sys
 import traceback
@@ -12,7 +11,7 @@ from electrumabc.i18n import _
 from electrumabc.json_util import json_encode
 from electrumabc.printerror import print_msg
 
-from .util import MONOSPACE_FONT, ColorScheme
+from .util import MONOSPACE_FONT, ColorScheme, common_prefix
 
 
 class ConsoleWarningOverlay(QtWidgets.QWidget):
@@ -498,7 +497,7 @@ class Console(QtWidgets.QWidget):
             self.setCommand(beginning + completions[0])
         else:
             # find common prefix
-            p = os.path.commonprefix(completions)
+            p = common_prefix(completions)
             if len(p) > len(lastword):
                 self.hide_completions()
                 self.setCommand(beginning + p)
