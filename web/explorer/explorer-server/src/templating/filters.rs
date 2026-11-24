@@ -168,6 +168,7 @@ pub fn render_miner(coinbase_data: &[u8]) -> askama::Result<String> {
         "SoloPool.ru",
         "MINERS Pools",
         "HASH IT",
+        "DoctorMiner",
         // Jackpool is not identifiable by a substring in the coinbase data.
     ];
 
@@ -684,6 +685,15 @@ mod tests {
         let hash_it_coinbase_hex = b"\x03\xd4\xe8\x0e\x0c\x78\x31\x01\x05\
             \xa9\x00\x00\x00\x00\x00\x00\x00\x09/HASH IT/";
         assert_eq!(render_miner(hash_it_coinbase_hex).unwrap(), "HASH IT");
+
+        // DoctorMiner 976901
+        let doctorminer_coinbase_hex = b"\x03\x05\xe8\x0e\x00\x04(\x10\x05k\
+            \x04\xe2\x10x\x17\x0c\xac%\x01k\x00\xa6\xef\xe6\xd6\x02\x00\x00\
+            \x10/DoctorMiner BR/";
+        assert_eq!(
+            render_miner(doctorminer_coinbase_hex).unwrap(),
+            "DoctorMiner"
+        );
 
         // Unknown miner
         // genesis block 0

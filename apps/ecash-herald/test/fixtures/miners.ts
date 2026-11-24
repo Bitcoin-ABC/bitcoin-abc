@@ -808,6 +808,23 @@ const minerTestFixtures = [
         payoutOutputScript: 'not the one so it is parsed from hex',
         parsed: 'HASH IT',
     },
+    // DoctorMiner - parsed from payout script
+    {
+        height: '976901',
+        coinbaseHex:
+            '0305e80e00042810056b04e21078170cac25016b00a6efe6d6020000102f446f63746f724d696e65722042522f',
+        payoutOutputScript:
+            '76a91416301e1cedda1967d748fb2f15cd3fc9411b904488ac',
+        parsed: 'DoctorMiner',
+    },
+    // DoctorMiner - parsed from coinbase hex fragment
+    {
+        height: '976901',
+        coinbaseHex:
+            '0305e80e00042810056b04e21078170cac25016b00a6efe6d6020000102f446f63746f724d696e65722042522f',
+        payoutOutputScript: 'not the one so it is parsed from hex',
+        parsed: 'DoctorMiner',
+    },
 ];
 
 export default minerTestFixtures;

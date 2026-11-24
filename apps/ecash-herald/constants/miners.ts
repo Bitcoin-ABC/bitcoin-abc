@@ -349,6 +349,13 @@ const miners: Miners = {
                 coinbaseHexFragment: '2f484153482049542f', // ascii /HASH IT/
             },
         ],
+        [
+            '76a91416301e1cedda1967d748fb2f15cd3fc9411b904488ac',
+            {
+                miner: 'DoctorMiner',
+                coinbaseHexFragment: '446f63746f724d696e6572', // ascii DoctorMiner
+            },
+        ],
     ],
 };
 
