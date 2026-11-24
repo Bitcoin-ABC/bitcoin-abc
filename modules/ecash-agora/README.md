@@ -447,3 +447,7 @@ Running from `bitcoin-abc/modules/ecash-agora` if your build dir is `bitcoin-abc
 - Truncate new partial offers until `OP_NUM2BIN` can encode the atom amount as a positive script integer, including the upper half of the ALP and SLP ranges [D21267](https://reviews.bitcoinabc.org/D21267)
 - Skip a partial whose price math cannot run, including a zero minimum, a zero divisor, a mint baton, a bad truncation count, a scaled value above `2^63 - 1`, and a redeem script longer than 520 bytes [D21268](https://reviews.bitcoinabc.org/D21268)
 - Drop an offer whose UTXO token is not the token a token-id query asked for [D21270](https://reviews.bitcoinabc.org/D21270)
+
+### 4.2.16 [D21209](https://reviews.bitcoinabc.org/D21209)
+
+- Patch bump to catch the latest `ecash-lib` and `ecash-wallet`

@@ -5,7 +5,8 @@
 import { expect } from 'chai';
 
 import { fromHex, toHex } from './io/hex.js';
-import { Ecc, EccDummy } from './ecc.js';
+import { Ecc, EccDummy, __setEcc } from './ecc.js';
+import * as ffi from './ffi/ecash_lib_wasm_browser.js';
 import './initWasm.js';
 
 describe('Ecc', () => {
@@ -126,5 +127,24 @@ describe('Ecc', () => {
             new Uint8Array(32),
         );
         expect(dummy.seckeyNegate({} as any)).to.deep.equal(new Uint8Array(32));
+    });
+
+    it('verify throws when the WASM backend is unset', () => {
+        const msg = new Uint8Array(32);
+        const pk = new Uint8Array(33);
+        __setEcc(undefined);
+        try {
+            expect(() =>
+                new Ecc().ecdsaVerify(new Uint8Array(71), msg, pk),
+            ).to.throw(TypeError);
+            expect(() =>
+                new Ecc().schnorrVerify(new Uint8Array(64), msg, pk),
+            ).to.throw(TypeError);
+        } finally {
+            __setEcc(new ffi.Ecc());
+        }
+        expect(() =>
+            new Ecc().schnorrVerify(new Uint8Array(64), msg, pk),
+        ).to.throw();
     });
 });

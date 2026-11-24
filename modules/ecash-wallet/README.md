@@ -424,3 +424,7 @@ Requires Chronik's `POST /script/batch/summary` endpoint (**Chronik server >= 0.
 # 6.2.6 [D20906](https://reviews.bitcoinabc.org/D20906)
 
 - Patch bump to catch the latest `chronik-client` and `ecash-lib`
+
+# 6.2.7 [D21209](https://reviews.bitcoinabc.org/D21209)
+
+- Patch bump to catch the latest `ecash-lib`

@@ -129,7 +129,7 @@ export class EccDummy implements Ecc {
 type FfiEcc = Omit<Ecc, 'compressPk'>;
 const ECC: { ecc?: FfiEcc } = {};
 
-export function __setEcc(ecc: FfiEcc) {
+export function __setEcc(ecc: FfiEcc | undefined) {
     ECC.ecc = ecc;
 }
 
@@ -150,7 +150,7 @@ export class Ecc implements Ecc {
      * Throws an exception if the signature is invalid.
      **/
     ecdsaVerify(sig: Uint8Array, msg: Uint8Array, pk: Uint8Array): void {
-        ECC.ecc?.ecdsaVerify(sig, msg, pk);
+        ECC.ecc!.ecdsaVerify(sig, msg, pk);
     }
 
     /** Sign a Schnorr signature. msg needs to be a 32-byte hash */
@@ -163,7 +163,7 @@ export class Ecc implements Ecc {
      * Throws an exception if the signature is invalid.
      **/
     schnorrVerify(sig: Uint8Array, msg: Uint8Array, pk: Uint8Array): void {
-        ECC.ecc?.schnorrVerify(sig, msg, pk);
+        ECC.ecc!.schnorrVerify(sig, msg, pk);
     }
 
     /**
