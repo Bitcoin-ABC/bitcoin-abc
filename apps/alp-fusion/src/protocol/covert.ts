@@ -318,6 +318,15 @@ export class CovertSubmitter {
                 'CovertSubmitter: slotMessages length must match numSlots',
             );
         }
+        // A slot still waiting on an ACK would drop the new work when that
+        // ACK lands, so refuse before changing any slot.
+        if (
+            slotMessages.some((work, i) => work !== null && !this.slots[i].done)
+        ) {
+            throw new Error(
+                'CovertSubmitter: prior work on this slot is not done',
+            );
+        }
         for (const spare of this.spareConnections) {
             spare.tPing = tStart;
             spare.wake.trigger();

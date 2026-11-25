@@ -215,6 +215,27 @@ describe('CovertSubmitter', () => {
         }
     });
 
+    it('refuses new work on a slot still waiting for its ACK', () => {
+        const covert = new CovertSubmitter({
+            destHost: '127.0.0.1',
+            destPort: 1,
+            numSlots: 2,
+            randSpanMs: 0,
+        });
+        covert.scheduleSubmissions(Date.now(), [
+            componentWork(1),
+            componentWork(2),
+        ]);
+        // Slot 0 has no ACK yet: replacing its work would lose it later
+        expect(() =>
+            covert.scheduleSubmissions(Date.now(), [componentWork(3), null]),
+        ).to.throw('CovertSubmitter: prior work on this slot is not done');
+        // A ping-only schedule does not replace work
+        expect(() =>
+            covert.scheduleSubmissions(Date.now(), [null, null]),
+        ).to.not.throw();
+    });
+
     it('reuses the same connection for two submits on one slot', async () => {
         const ports: number[] = [];
         const server = await withCovertServer((_f, _p, remotePort) => {

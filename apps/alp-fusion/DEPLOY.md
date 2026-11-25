@@ -25,7 +25,8 @@ This document is the ops target for that model.
 | FusionClient WebSocket `runRound` (`createWebSocketRunRound`)  | Landed — dials `/control` and `/covert`                  |
 | TCP TLS on control and covert (`TLS_CERT` / `TLS_KEY`)         | Landed — `start()` uses `listen({ ssl: true })`          |
 | Public or staging coordinator                                  | **None deployed**                                        |
-| Blame / restart / DoS limits                                   | Not yet — punchlist 25                                   |
+| Blame / restart                                                | Landed — opt-in salt opening drops a missing player      |
+| Session DoS cap                                                | Not yet — punchlist 26                                   |
 
 Unit verification:
 
@@ -136,4 +137,10 @@ Wallets and daemons call `FusionClient` (one-shot `fuseOnce` or continuous
 - Covert reveals are unlinkable to the committer: `saltedComponentHash` is
   `sha256(salt || component)` and the salt is not sent. The coordinator
   counts components and checks blind signatures. It does not match a reveal
-  to a player's commitment. Blame proofs that open the salt remain.
+  to a player's commitment. After a covert timeout, a player that set
+  `openSaltsOnRestart` opens its salts; a component that never arrived
+  blames that player. Opening trusts the coordinator with that player's
+  components for the failed attempt, so it is off by default and a
+  restart then just fails the attempt. A retry, and every later round
+  that shares the wallet's `SaltDisclosures`, uses coins and output
+  scripts that were never opened.

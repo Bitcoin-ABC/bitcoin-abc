@@ -7,7 +7,10 @@
  * StartRound → PlayerCommit, covert {@link CovertComponent} reveal, then
  * covert {@link CovertTransactionSignature} + Chronik broadcast.
  *
- * Blame proofs stay out of scope.
+ * A covert timeout asks each committed player to open `salt || component`.
+ * Only a player with a valid opening in time, whose components all arrived,
+ * is cleared; everyone else is dropped. A cleared player is in no pool until
+ * it sends JoinPools again.
  */
 import { randomBytes } from 'node:crypto';
 
@@ -25,6 +28,8 @@ import {
 import { broadcastFusionTx, type FusionIndexer } from '../client/chronik.js';
 import {
     DEFAULT_MIN_PLAYERS,
+    MAX_BLAME_OPENING_MS,
+    MAX_BLAME_SEND_MS,
     NUM_COMPONENTS,
     PROTOCOL_VERSION,
 } from '../protocol/constants.js';
@@ -35,13 +40,14 @@ import {
 } from '../protocol/connection.js';
 import { listenWebSocket } from '../protocol/websocket.js';
 import { serveCovertPeer } from '../protocol/covert.js';
-import { asBytes } from '../protocol/components.js';
+import { asBytes, saltedComponentHash } from '../protocol/components.js';
 import {
     verifyCovertComponent,
     verifyPlayerCommit,
 } from '../protocol/commit.js';
 import { tokenIdFromBytes, tokenIdToBytes } from '../protocol/hash.js';
 import {
+    decodeComponent,
     decodeMessage,
     encodeMessage,
     getTypes,
@@ -76,6 +82,11 @@ export interface FusionCoordinatorOptions {
     /** How long to wait for PlayerCommit + covert reveal. */
     roundTimeoutMs?: number;
     recvTimeoutMs?: number;
+    /**
+     * How long a player cleared by blame has to send JoinPools again with
+     * fresh coins before the session is dropped. Default 60s.
+     */
+    rejoinTimeoutMs?: number;
     /**
      * Cap on covert blobs stored before a round starts.
      * In-round reveals use the authorized component count
@@ -139,6 +150,23 @@ class ActiveRound {
     readonly expected = new Map<PlayerId, Set<string>>();
     /** Covert components keyed by sha256(component), not by the salted commitment. */
     private readonly covertBlobs = new Map<string, Buffer>();
+    /** Set when a short covert set should be blamed instead of a plain failure. */
+    blamePending = false;
+    /** Absolute time after which a missing opening or rearm is a failure. */
+    private blameDeadlineMs = 0;
+    private readonly openingOk = new Map<PlayerId, boolean>();
+    private openingWaiters: Array<() => void> = [];
+    private openingsFinished = false;
+    /** Content hashes already used to clear a commitment. */
+    private readonly claimedBlobs = new Set<string>();
+    private readonly rearmNotedIds = new Set<PlayerId>();
+    private rearmWaiters: Array<() => void> = [];
+    private rearmsFinished = false;
+    /** Resolves once every player has committed. */
+    readonly committed: Promise<void>;
+    private resolveCommitted!: () => void;
+    /** When every commitment was recorded; starts the shared reveal clock. */
+    private committedAtMs = 0;
     readonly result: Promise<RoundResult>;
     readonly signed: Promise<RoundResult>;
     private resolveResult!: (r: RoundResult) => void;
@@ -176,6 +204,9 @@ class ActiveRound {
         this.feePerKb = feePerKb;
         this.perPlayerComponents = perPlayerComponents;
         this.chain = chain;
+        this.committed = new Promise(resolve => {
+            this.resolveCommitted = resolve;
+        });
         this.result = new Promise(resolve => {
             this.resolveResult = resolve;
         });
@@ -186,21 +217,23 @@ class ActiveRound {
 
     /**
      * Store a covert component without linking it to a player commitment.
-     * Returns false when the authorized-component cap is full.
+     * A duplicate of a stored component is acknowledged again. After the
+     * round finished (assembled, failed, or held for blame), a new
+     * component is refused: it would never count toward an opening.
      */
-    addCovert(component: Buffer): boolean {
-        if (this.finished) {
-            return true;
-        }
+    addCovert(component: Buffer): 'ok' | 'full' | 'closed' {
         const id = toHex(sha256(component));
         if (this.covertBlobs.has(id)) {
-            return true;
+            return 'ok';
+        }
+        if (this.finished) {
+            return 'closed';
         }
         if (this.covertBlobs.size >= this.covertLimit()) {
-            return false;
+            return 'full';
         }
         this.covertBlobs.set(id, component);
-        return true;
+        return 'ok';
     }
 
     /**
@@ -233,6 +266,239 @@ class ActiveRound {
             throw new Error(`player ${playerId}: no commitments`);
         }
         this.expected.set(playerId, set);
+        if (this.allCommitted()) {
+            this.committedAtMs = Date.now();
+            this.resolveCommitted();
+        }
+    }
+
+    /**
+     * Time left to reveal, counted from the last commitment so a late
+     * committer gets the full window. 0 while a commitment is missing.
+     */
+    revealWaitMs(budgetMs: number): number {
+        if (!this.allCommitted()) {
+            return 0;
+        }
+        return Math.max(0, this.committedAtMs + budgetMs - Date.now());
+    }
+
+    allCommitted(): boolean {
+        return this.expected.size === this.playerIds.length;
+    }
+
+    /**
+     * One shared deadline for every player's send and receive budget.
+     * The first player to finish must not start a shorter clock.
+     */
+    armBlameDeadline(budgetMs: number): void {
+        if (this.blameDeadlineMs !== 0) {
+            return;
+        }
+        this.blameDeadlineMs = Date.now() + budgetMs;
+    }
+
+    /** Time left before the shared openings deadline. */
+    blameWaitMs(): number {
+        if (this.blameDeadlineMs === 0) {
+            return 0;
+        }
+        return Math.max(0, this.blameDeadlineMs - Date.now());
+    }
+
+    /**
+     * Longest a player may wait, from now, for its verdict: the rest of
+     * the shared openings deadline plus one bounded verdict send.
+     */
+    verdictWaitMs(sendMs: number): number {
+        return this.blameWaitMs() + sendMs;
+    }
+
+    /**
+     * True until the shared openings deadline passes. Checked on the
+     * clock, not by whether the deadline timer has fired yet.
+     */
+    openingWindowOpen(): boolean {
+        return (
+            !this.openingsFinished &&
+            (this.blameDeadlineMs === 0 || Date.now() <= this.blameDeadlineMs)
+        );
+    }
+
+    /** True when every player committed and at least one component is missing. */
+    shouldBlame(): boolean {
+        if (!this.allCommitted()) {
+            return false;
+        }
+        let want = 0;
+        for (const hashes of this.expected.values()) {
+            want += hashes.size;
+        }
+        return this.covertBlobs.size < want;
+    }
+
+    /**
+     * Record whether this player's salt openings match their commitments
+     * and the components that actually arrived. The first result sticks.
+     */
+    noteOpening(playerId: PlayerId, ok: boolean): void {
+        if (this.openingOk.has(playerId) || this.openingsFinished) {
+            return;
+        }
+        this.openingOk.set(playerId, ok && this.openingWindowOpen());
+        if (this.openingOk.size === this.playerIds.length) {
+            this.finishOpenings();
+        }
+    }
+
+    waitOpenings(): Promise<void> {
+        if (
+            this.openingsFinished ||
+            this.openingOk.size === this.playerIds.length
+        ) {
+            this.finishOpenings();
+            return Promise.resolve();
+        }
+        return new Promise(resolve => {
+            const timer = setTimeout(() => {
+                this.finishOpenings();
+                resolve();
+            }, this.blameWaitMs());
+            this.openingWaiters.push(() => {
+                clearTimeout(timer);
+                resolve();
+            });
+        });
+    }
+
+    isBlamed(playerId: PlayerId): boolean {
+        return this.openingOk.get(playerId) !== true;
+    }
+
+    /**
+     * Every commitment hash is opened, and each opened component arrived.
+     */
+    openingMatches(
+        playerId: PlayerId,
+        payload: Record<string, unknown>,
+    ): boolean {
+        const hashes = this.expected.get(playerId);
+        if (!hashes) {
+            return false;
+        }
+        const list = payload.openings;
+        if (!Array.isArray(list)) {
+            return false;
+        }
+        const seen = new Set<string>();
+        const blobs: string[] = [];
+        for (const item of list) {
+            if (item === null || typeof item !== 'object') {
+                return false;
+            }
+            const row = item as Record<string, unknown>;
+            let hash = '';
+            let arrived = '';
+            try {
+                const salt = asBytes(row.salt, 'salt');
+                const component = asBytes(row.component, 'component');
+                const decoded = decodeComponent(Buffer.from(component));
+                const saltCommitment = asBytes(
+                    decoded.saltCommitment,
+                    'saltCommitment',
+                );
+                if (!saltCommitment.equals(Buffer.from(sha256(salt)))) {
+                    return false;
+                }
+                hash = toHex(saltedComponentHash(salt, component));
+                arrived = toHex(sha256(component));
+                if (!this.covertBlobs.has(arrived)) {
+                    return false;
+                }
+            } catch {
+                return false;
+            }
+            if (!hashes.has(hash) || seen.has(hash)) {
+                return false;
+            }
+            if (this.claimedBlobs.has(arrived) || blobs.includes(arrived)) {
+                return false;
+            }
+            seen.add(hash);
+            blobs.push(arrived);
+        }
+        if (seen.size !== hashes.size) {
+            return false;
+        }
+        for (const id of blobs) {
+            this.claimedBlobs.add(id);
+        }
+        return true;
+    }
+
+    private finishOpenings(): void {
+        if (this.openingsFinished) {
+            return;
+        }
+        this.openingsFinished = true;
+        for (const id of this.playerIds) {
+            if (!this.openingOk.has(id)) {
+                this.openingOk.set(id, false);
+            }
+        }
+        const waiters = this.openingWaiters;
+        this.openingWaiters = [];
+        for (const wake of waiters) {
+            wake();
+        }
+    }
+
+    /** Count a player who has either rejoined the pool or been dropped. */
+    noteRearm(playerId: PlayerId): void {
+        if (this.rearmsFinished || this.rearmNotedIds.has(playerId)) {
+            return;
+        }
+        this.rearmNotedIds.add(playerId);
+        if (this.rearmNotedIds.size === this.playerIds.length) {
+            this.finishRearms();
+        }
+    }
+
+    /**
+     * Resolve once every player has passed the rearm point, or on timeout.
+     * The timeout includes one verdict write: openings may have used up the
+     * whole shared deadline.
+     */
+    waitRearms(sendMs: number): Promise<void> {
+        if (
+            this.rearmsFinished ||
+            this.rearmNotedIds.size === this.playerIds.length
+        ) {
+            this.finishRearms();
+            return Promise.resolve();
+        }
+        return new Promise(resolve => {
+            const timer = setTimeout(() => {
+                this.finishRearms();
+                resolve();
+            }, this.verdictWaitMs(sendMs));
+            this.rearmWaiters.push(() => {
+                clearTimeout(timer);
+                resolve();
+            });
+        });
+    }
+
+    private finishRearms(): void {
+        if (this.rearmsFinished) {
+            return;
+        }
+        this.rearmsFinished = true;
+        const waiters = this.rearmWaiters;
+        this.rearmWaiters = [];
+        for (const wake of waiters) {
+            wake();
+        }
     }
 
     fail(error: string): void {
@@ -615,11 +881,15 @@ export class FusionCoordinator {
                 payload,
                 this.activeRound.roundPubkey,
             );
-            if (!this.activeRound.addCovert(component)) {
+            const added = this.activeRound.addCovert(component);
+            if (added === 'full') {
                 return {
                     ok: false,
                     message: 'too many covert components',
                 };
+            }
+            if (added === 'closed') {
+                return { ok: false, message: 'round is closed' };
             }
             this.activeRound.tryAssemble();
             return { ok: true };
@@ -695,6 +965,8 @@ export class FusionCoordinator {
                 maxExcessFee: this.opts.maxExcessFee ?? 300_000n,
                 atomTiers: this.opts.atomTiers ?? [],
                 minPlayers: this.opts.minPlayers ?? DEFAULT_MIN_PLAYERS,
+                // One window for commitments, then one for reveals
+                roundTimeoutMs: (this.opts.roundTimeoutMs ?? 10_000) * 2,
             });
 
             const join = decodeMessage(
@@ -707,169 +979,200 @@ export class FusionCoordinator {
                 });
                 return;
             }
-            const pools = join.payload.pools;
-            if (!Array.isArray(pools) || pools.length === 0) {
-                await this.send(session, 'error', { message: 'No pools' });
+            const joinErr = this.registerPools(session, playerId, join.payload);
+            if (joinErr !== null) {
+                await this.send(session, 'error', { message: joinErr });
                 return;
-            }
-            for (const raw of pools) {
-                if (raw === null || typeof raw !== 'object') {
-                    await this.send(session, 'error', {
-                        message: 'invalid pool',
-                    });
-                    return;
-                }
-                const pool = raw as Record<string, unknown>;
-                const tokenId = tokenIdFromBytes(
-                    asBytes(pool.tokenId, 'pool.tokenId'),
-                );
-                if (typeof pool.atomTier !== 'bigint') {
-                    await this.send(session, 'error', {
-                        message: 'pool.atomTier: expected bigint',
-                    });
-                    return;
-                }
-                this.matcher.register({
-                    playerId,
-                    tokenId,
-                    atomTier: pool.atomTier,
-                });
-                session.joined.push({ tokenId, atomTier: pool.atomTier });
             }
             // Do not await: a peer that stops reading can pin send() forever
             // and would then block tryStartReady for every pool.
             void this.broadcastPoolStatus();
             this.tryStartReady();
 
-            const round = await Promise.race([
-                session.roundAssigned,
-                conn.whenClosed().then(() => {
-                    throw new Error('Connection closed');
-                }),
-            ]);
-            const commit = decodeMessage(
-                types.ClientMessage,
-                await conn.recvMessage(recvMs),
-            );
-            if (commit.field !== 'playercommit') {
-                await this.send(session, 'error', {
-                    message: 'expected playercommit',
+            for (;;) {
+                let stopClose: () => void = () => undefined;
+                const closed = new Promise<never>((_resolve, reject) => {
+                    stopClose = conn.subscribeClose(() => {
+                        reject(new Error('Connection closed'));
+                    });
                 });
-                round.fail('expected playercommit');
-                return;
-            }
-            let verified;
-            try {
-                verified = verifyPlayerCommit(commit.payload, {
-                    minExcessFee: this.opts.minExcessFee ?? 0n,
-                    maxExcessFee: this.opts.maxExcessFee ?? 300_000n,
-                    maxComponents: this.opts.numComponents ?? NUM_COMPONENTS,
-                });
-            } catch (err) {
-                const message =
-                    err instanceof Error ? err.message : String(err);
-                await this.send(session, 'error', { message });
-                round.fail(message);
-                return;
-            }
-            if (session.blinds.length < verified.eValues.length) {
-                await this.send(session, 'error', {
-                    message: 'blind nonce miscount',
-                });
-                round.fail('blind nonce miscount');
-                return;
-            }
-            const scalars = verified.eValues.map((e, i) =>
-                session.blinds[i].sign(round.roundSeckey, e),
-            );
-            await this.send(session, 'blindsigresponses', {
-                scalars: scalars.map(s => Buffer.from(s)),
-            });
-            round.addCommit(playerId, verified.hashes);
-            round.tryAssemble();
-
-            const wait = delay(this.opts.roundTimeoutMs ?? 10_000);
-            let result: RoundResult;
-            try {
-                result = await Promise.race([
-                    round.result,
-                    wait.promise.then(() => {
-                        round.fail(
-                            'round timed out waiting for covert components',
-                        );
-                        return round.result;
-                    }),
-                ]);
-            } finally {
-                wait.clear();
-            }
-            const sendShare = delay(this.opts.roundTimeoutMs ?? 10_000);
-            try {
-                await Promise.race([
-                    (async () => {
-                        if (result.components.length > 0) {
-                            await this.send(session, 'sharecovertcomponents', {
-                                components: result.components,
-                                skipSignatures: !result.ok,
-                                sessionHash: Buffer.from(
-                                    sha256(Buffer.from(round.tokenId)),
-                                ),
-                            });
-                        }
-                    })(),
-                    sendShare.promise.then(() => {
-                        throw new Error('share send timed out');
-                    }),
-                ]);
-            } finally {
-                sendShare.clear();
-            }
-
-            let finalized: RoundResult = result;
-            if (result.ok) {
-                const signWait = delay(this.opts.roundTimeoutMs ?? 10_000);
+                let round: ActiveRound;
                 try {
-                    finalized = await Promise.race([
-                        this.finalizeSigned(round),
-                        signWait.promise.then(() => {
-                            round.failSign(
-                                'round timed out waiting for signatures',
+                    round = await Promise.race([session.roundAssigned, closed]);
+                } finally {
+                    stopClose();
+                }
+                const commit = decodeMessage(
+                    types.ClientMessage,
+                    await conn.recvMessage(recvMs),
+                );
+                if (commit.field !== 'playercommit') {
+                    await this.send(session, 'error', {
+                        message: 'expected playercommit',
+                    });
+                    round.fail('expected playercommit');
+                    return;
+                }
+                let verified;
+                try {
+                    verified = verifyPlayerCommit(commit.payload, {
+                        minExcessFee: this.opts.minExcessFee ?? 0n,
+                        maxExcessFee: this.opts.maxExcessFee ?? 300_000n,
+                        maxComponents:
+                            this.opts.numComponents ?? NUM_COMPONENTS,
+                    });
+                } catch (err) {
+                    const message =
+                        err instanceof Error ? err.message : String(err);
+                    await this.send(session, 'error', { message });
+                    round.fail(message);
+                    return;
+                }
+                if (session.blinds.length < verified.eValues.length) {
+                    await this.send(session, 'error', {
+                        message: 'blind nonce miscount',
+                    });
+                    round.fail('blind nonce miscount');
+                    return;
+                }
+                const scalars = verified.eValues.map((e, i) =>
+                    session.blinds[i].sign(round.roundSeckey, e),
+                );
+                await this.send(session, 'blindsigresponses', {
+                    scalars: scalars.map(s => Buffer.from(s)),
+                });
+                round.addCommit(playerId, verified.hashes);
+                round.tryAssemble();
+
+                // Bound missing commitments first, then give every player
+                // the same reveal window, so a late committer is not blamed
+                // on an earlier player's clock.
+                const roundMs = this.opts.roundTimeoutMs ?? 10_000;
+                const commitWait = delay(roundMs);
+                try {
+                    await Promise.race([
+                        round.result,
+                        round.committed,
+                        commitWait.promise,
+                    ]);
+                } finally {
+                    commitWait.clear();
+                }
+                if (!round.allCommitted()) {
+                    // Fail now, not on a zero-delay timer: a commitment that
+                    // landed before the timer ran would start blame with no
+                    // reveal window. No-op when the round already settled.
+                    round.fail('round timed out waiting for commitments');
+                }
+                const wait = delay(round.revealWaitMs(roundMs));
+                let result: RoundResult;
+                try {
+                    result = await Promise.race([
+                        round.result,
+                        wait.promise.then(() => {
+                            if (round.shouldBlame()) {
+                                round.blamePending = true;
+                                // Send budget plus receive budget, from this
+                                // instant, shared by every session. Capped
+                                // so the verdict fits the client's wait.
+                                round.armBlameDeadline(
+                                    Math.min(recvMs * 2, MAX_BLAME_OPENING_MS),
+                                );
+                            }
+                            round.fail(
+                                'round timed out waiting for covert components',
                             );
-                            return this.finalizeSigned(round);
-                        }),
-                        conn.whenClosed().then(() => {
-                            round.fail(`player ${playerId} disconnected`);
-                            return this.finalizeSigned(round);
+                            return round.result;
                         }),
                     ]);
                 } finally {
-                    signWait.clear();
+                    wait.clear();
                 }
-            }
+                if (round.blamePending) {
+                    const stay = await this.finishBlame(
+                        session,
+                        round,
+                        playerId,
+                        recvMs,
+                    );
+                    if (stay) {
+                        continue;
+                    }
+                    return;
+                }
+                const sendShare = delay(this.opts.roundTimeoutMs ?? 10_000);
+                try {
+                    await Promise.race([
+                        (async () => {
+                            if (result.components.length > 0) {
+                                await this.send(
+                                    session,
+                                    'sharecovertcomponents',
+                                    {
+                                        components: result.components,
+                                        skipSignatures: !result.ok,
+                                        sessionHash: Buffer.from(
+                                            sha256(Buffer.from(round.tokenId)),
+                                        ),
+                                    },
+                                );
+                            }
+                        })(),
+                        sendShare.promise.then(() => {
+                            throw new Error('share send timed out');
+                        }),
+                    ]);
+                } finally {
+                    sendShare.clear();
+                }
 
-            const sendBudget = delay(this.opts.roundTimeoutMs ?? 10_000);
-            try {
-                await Promise.race([
-                    (async () => {
-                        if (finalized.ok && finalized.rawTx) {
-                            await this.send(session, 'fusionresult', {
-                                ok: true,
-                                rawTx: Buffer.from(finalized.rawTx),
-                                txid: finalized.txid ?? '',
-                            });
-                        } else {
-                            await this.send(session, 'fusionresult', {
-                                ok: false,
-                                error: finalized.error ?? 'round failed',
-                            });
-                        }
-                    })(),
-                    sendBudget.promise.then(() => {
-                        throw new Error('result send timed out');
-                    }),
-                ]);
-            } finally {
-                sendBudget.clear();
+                let finalized: RoundResult = result;
+                if (result.ok) {
+                    const signWait = delay(this.opts.roundTimeoutMs ?? 10_000);
+                    try {
+                        finalized = await Promise.race([
+                            this.finalizeSigned(round),
+                            signWait.promise.then(() => {
+                                round.failSign(
+                                    'round timed out waiting for signatures',
+                                );
+                                return this.finalizeSigned(round);
+                            }),
+                            conn.whenClosed().then(() => {
+                                round.fail(`player ${playerId} disconnected`);
+                                return this.finalizeSigned(round);
+                            }),
+                        ]);
+                    } finally {
+                        signWait.clear();
+                    }
+                }
+
+                const sendBudget = delay(this.opts.roundTimeoutMs ?? 10_000);
+                try {
+                    await Promise.race([
+                        (async () => {
+                            if (finalized.ok && finalized.rawTx) {
+                                await this.send(session, 'fusionresult', {
+                                    ok: true,
+                                    rawTx: Buffer.from(finalized.rawTx),
+                                    txid: finalized.txid ?? '',
+                                });
+                            } else {
+                                await this.send(session, 'fusionresult', {
+                                    ok: false,
+                                    error: finalized.error ?? 'round failed',
+                                });
+                            }
+                        })(),
+                        sendBudget.promise.then(() => {
+                            throw new Error('result send timed out');
+                        }),
+                    ]);
+                } finally {
+                    sendBudget.clear();
+                }
+                break;
             }
         } finally {
             let droppedWaiter = false;
@@ -879,6 +1182,13 @@ export class FusionCoordinator {
                 }
             }
             this.sessions.delete(playerId);
+            if (
+                this.activeRound?.blamePending &&
+                this.activeRound.playerIds.includes(playerId)
+            ) {
+                this.activeRound.noteOpening(playerId, false);
+                this.activeRound.noteRearm(playerId);
+            }
             if (this.activeRound?.playerIds.includes(playerId)) {
                 this.activeRound.fail(`player ${playerId} disconnected`);
             }
@@ -886,6 +1196,181 @@ export class FusionCoordinator {
             if (droppedWaiter && !this.closed) {
                 void this.broadcastPoolStatus();
             }
+        }
+    }
+
+    /**
+     * Ask this player to open their salts. A player with a valid opening in
+     * time, whose components all arrived, is cleared; anyone else is
+     * dropped. Clearance is not pool membership: a cleared player rejoins
+     * by sending JoinPools.
+     * @returns true when this player should wait for another round
+     */
+    private async finishBlame(
+        session: Session,
+        round: ActiveRound,
+        playerId: PlayerId,
+        recvMs: number,
+    ): Promise<boolean> {
+        const sendMs = Math.min(recvMs, MAX_BLAME_SEND_MS);
+        let ok = false;
+        try {
+            await this.sendBounded(
+                session,
+                'restartround',
+                { verdictTimeoutMs: round.verdictWaitMs(sendMs) },
+                sendMs,
+            );
+            // Read until the shared deadline, not one receive budget
+            const msg = decodeMessage(
+                session.types.ClientMessage,
+                await session.conn.recvMessage(
+                    Math.max(1, round.blameWaitMs()),
+                ),
+            );
+            // A late opening is not checked, so it claims no components
+            ok =
+                msg.field === 'saltopenings' &&
+                round.openingWindowOpen() &&
+                round.openingMatches(playerId, msg.payload);
+        } catch {
+            ok = false;
+        }
+        round.noteOpening(playerId, ok);
+        await round.waitOpenings();
+        const live =
+            !round.isBlamed(playerId) &&
+            !this.closed &&
+            !session.conn.destroyed;
+        // Tell every player the outcome before releasing the round, so a
+        // client can wait for it on its own budget instead of guessing.
+        try {
+            if (live) {
+                await this.sendBounded(session, 'blamecleared', {}, sendMs);
+            } else {
+                await this.sendBounded(
+                    session,
+                    'error',
+                    { message: 'blamed for missing covert component' },
+                    sendMs,
+                );
+            }
+        } catch {
+            // Closed by sendBounded; the session exits below.
+        }
+        // takeReady already left the matcher; drop the stale key too, so
+        // pool status and tryStartReady ignore this player until it sends
+        // JoinPools again.
+        session.joined = [];
+        round.noteRearm(playerId);
+        await round.waitRearms(sendMs);
+        this.releaseBlameRound(round);
+        if (!live || session.conn.destroyed) {
+            return false;
+        }
+        // Not in any pool until the client says it has fresh coins, so a
+        // slow onRestart cannot stall the next round's PlayerCommit.
+        let rejoin;
+        try {
+            rejoin = decodeMessage(
+                session.types.ClientMessage,
+                await session.conn.recvMessage(
+                    this.opts.rejoinTimeoutMs ?? 60_000,
+                ),
+            );
+        } catch {
+            return false;
+        }
+        if (rejoin.field !== 'joinpools') {
+            await this.sendBounded(
+                session,
+                'error',
+                { message: 'expected joinpools after blame' },
+                sendMs,
+            ).catch(() => undefined);
+            return false;
+        }
+        rearmSession(session);
+        const err = this.registerPools(session, playerId, rejoin.payload);
+        if (err !== null) {
+            await this.sendBounded(
+                session,
+                'error',
+                { message: err },
+                sendMs,
+            ).catch(() => undefined);
+            return false;
+        }
+        void this.broadcastPoolStatus();
+        if (!this.activeRound && !this.closed) {
+            this.tryStartReady();
+        }
+        return true;
+    }
+
+    /**
+     * Register a session for each pool in a JoinPools payload.
+     * @returns an error message, or null when every pool was registered
+     */
+    private registerPools(
+        session: Session,
+        playerId: PlayerId,
+        payload: Record<string, unknown>,
+    ): string | null {
+        const pools = payload.pools;
+        if (!Array.isArray(pools) || pools.length === 0) {
+            return 'No pools';
+        }
+        const parsed: { tokenId: string; atomTier: bigint }[] = [];
+        for (const raw of pools) {
+            if (raw === null || typeof raw !== 'object') {
+                return 'invalid pool';
+            }
+            const pool = raw as Record<string, unknown>;
+            const tokenId = tokenIdFromBytes(
+                asBytes(pool.tokenId, 'pool.tokenId'),
+            );
+            if (typeof pool.atomTier !== 'bigint') {
+                return 'pool.atomTier: expected bigint';
+            }
+            parsed.push({ tokenId, atomTier: pool.atomTier });
+        }
+        session.joined = [];
+        for (const { tokenId, atomTier } of parsed) {
+            this.matcher.register({ playerId, tokenId, atomTier });
+            session.joined.push({ tokenId, atomTier });
+        }
+        return null;
+    }
+
+    /** Drop the blame hold on the active round, then scan ready pools. */
+    private releaseBlameRound(round: ActiveRound): void {
+        if (this.activeRound === round) {
+            this.activeRound = null;
+        }
+        if (!this.activeRound && !this.closed) {
+            this.tryStartReady();
+        }
+    }
+
+    /** Bound a blame-phase write. A stalled socket is closed. */
+    private async sendBounded(
+        session: Session,
+        field: string,
+        payload: Record<string, unknown>,
+        timeoutMs: number,
+    ): Promise<void> {
+        const budget = delay(timeoutMs);
+        try {
+            await Promise.race([
+                this.send(session, field, payload),
+                budget.promise.then(() => {
+                    session.conn.close();
+                    throw new Error('blame send timed out');
+                }),
+            ]);
+        } finally {
+            budget.clear();
         }
     }
 
@@ -1019,7 +1504,7 @@ export class FusionCoordinator {
                     if (moved >= this.maxEarlyCovert) {
                         break;
                     }
-                    if (round.addCovert(component)) {
+                    if (round.addCovert(component) === 'ok') {
                         moved += 1;
                     }
                 }
@@ -1030,6 +1515,11 @@ export class FusionCoordinator {
                     );
                 });
                 void round.signed.finally(() => {
+                    // Blame keeps this round active until openings are in,
+                    // so a new JoinPools cannot take the pool early.
+                    if (round.blamePending) {
+                        return;
+                    }
                     if (this.activeRound === round) {
                         this.activeRound = null;
                     }
@@ -1133,6 +1623,15 @@ function fusionChain(
         return chronik as FusionChain;
     }
     return undefined;
+}
+
+function rearmSession(session: Session): void {
+    let resolveRound: (round: ActiveRound) => void = () => undefined;
+    session.roundAssigned = new Promise(resolve => {
+        resolveRound = resolve;
+    });
+    session.resolveRound = resolveRound;
+    session.blinds = [];
 }
 
 function delay(ms: number): { promise: Promise<void>; clear: () => void } {

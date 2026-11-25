@@ -18,7 +18,7 @@ import {
 
 import { finalizeBlindSigs } from 'ecash-lib';
 
-import { runWireRound } from '../../src/client/wire.js';
+import { runWireRound, SaltDisclosures } from '../../src/client/wire.js';
 import { FusionCoordinator } from '../../src/coordinator/wire.js';
 import {
     asBytes,
@@ -393,6 +393,554 @@ describe('FusionCoordinator wire round', function () {
         }
     });
 
+    it('drops a player who withholds covert components and retries', async () => {
+        const coord = new FusionCoordinator({
+            minPlayers: 2,
+            atomTiers: [100n],
+            recvTimeoutMs: 1_500,
+            roundTimeoutMs: 400,
+        });
+        await coord.start('127.0.0.1');
+        const first = pairPlayers(80, 81);
+        const retry = pairPlayers(84, 85);
+        const blamed = commitWithoutCovert(coord, first.b);
+        const honest = runWireRound({
+            host: '127.0.0.1',
+            port: coord.controlPort,
+            tokenId: TOKEN_ID,
+            atomTier: 100n,
+            contribution: first.a,
+            openSaltsOnRestart: true,
+            disclosures: new SaltDisclosures(),
+            onRestart: () => retry.a,
+            recvTimeoutMs: 10_000,
+            covertTimeoutMs: 3_000,
+        });
+        const partnerRound = (async () => {
+            await blamed;
+            await new Promise(resolve => setTimeout(resolve, 2_500));
+            return runWireRound({
+                host: '127.0.0.1',
+                port: coord.controlPort,
+                tokenId: TOKEN_ID,
+                atomTier: 100n,
+                contribution: retry.b,
+                recvTimeoutMs: 8_000,
+                covertTimeoutMs: 3_000,
+            });
+        })();
+        try {
+            const [fused, partner] = await Promise.all([honest, partnerRound]);
+            expect(fused.txid).to.equal(partner.txid);
+            expect(fused.rawTx.length).to.be.greaterThan(0);
+        } finally {
+            await coord.close();
+        }
+    });
+
+    it('refuses to open salts unless openSaltsOnRestart is set', async () => {
+        const coord = new FusionCoordinator({
+            minPlayers: 2,
+            atomTiers: [100n],
+            recvTimeoutMs: 1_500,
+            roundTimeoutMs: 400,
+        });
+        await coord.start('127.0.0.1');
+        const first = pairPlayers(86, 87);
+        const blamed = commitWithoutCovert(coord, first.b);
+        let err: Error | undefined;
+        try {
+            await runWireRound({
+                host: '127.0.0.1',
+                port: coord.controlPort,
+                tokenId: TOKEN_ID,
+                atomTier: 100n,
+                contribution: first.a,
+                onRestart: () => {
+                    throw new Error('must not be called');
+                },
+                recvTimeoutMs: 10_000,
+                covertTimeoutMs: 3_000,
+            });
+        } catch (e) {
+            err = e as Error;
+        } finally {
+            await blamed.catch(() => undefined);
+            await coord.close();
+        }
+        expect(err?.message).to.equal(
+            'coordinator requested salt openings; refused ' +
+                '(openSaltsOnRestart is off)',
+        );
+    });
+
+    it('rejects a retry that reuses an opened outpoint', async () => {
+        const coord = new FusionCoordinator({
+            minPlayers: 2,
+            atomTiers: [100n],
+            recvTimeoutMs: 1_500,
+            roundTimeoutMs: 400,
+        });
+        await coord.start('127.0.0.1');
+        const first = pairPlayers(88, 89);
+        const blamed = commitWithoutCovert(coord, first.b);
+        let err: Error | undefined;
+        try {
+            await runWireRound({
+                host: '127.0.0.1',
+                port: coord.controlPort,
+                tokenId: TOKEN_ID,
+                atomTier: 100n,
+                contribution: first.a,
+                openSaltsOnRestart: true,
+                disclosures: new SaltDisclosures(),
+                // Same coins again: the coordinator already saw them opened
+                onRestart: () => first.a,
+                recvTimeoutMs: 10_000,
+                covertTimeoutMs: 3_000,
+            });
+        } catch (e) {
+            err = e as Error;
+        } finally {
+            await blamed.catch(() => undefined);
+            await coord.close();
+        }
+        expect(err?.message).to.equal(
+            'retry contribution reuses an opened outpoint or output script',
+        );
+    });
+
+    it('refuses opened coins in a later round that shares disclosures', async () => {
+        const coord = new FusionCoordinator({
+            minPlayers: 2,
+            atomTiers: [100n],
+            recvTimeoutMs: 1_500,
+            roundTimeoutMs: 400,
+        });
+        await coord.start('127.0.0.1');
+        const first = pairPlayers(94, 95);
+        const disclosures = new SaltDisclosures();
+        const blamed = commitWithoutCovert(coord, first.b);
+        let firstErr: Error | undefined;
+        let secondErr: Error | undefined;
+        try {
+            // Cleared, but no fresh coins: the round ends after the opening
+            await runWireRound({
+                host: '127.0.0.1',
+                port: coord.controlPort,
+                tokenId: TOKEN_ID,
+                atomTier: 100n,
+                contribution: first.a,
+                openSaltsOnRestart: true,
+                disclosures,
+                recvTimeoutMs: 10_000,
+                covertTimeoutMs: 3_000,
+            }).catch(e => {
+                firstErr = e as Error;
+            });
+            // The caller's next round picks the same unspent coins
+            await runWireRound({
+                host: '127.0.0.1',
+                port: coord.controlPort,
+                tokenId: TOKEN_ID,
+                atomTier: 100n,
+                contribution: first.a,
+                openSaltsOnRestart: true,
+                disclosures,
+            }).catch(e => {
+                secondErr = e as Error;
+            });
+        } finally {
+            await blamed.catch(() => undefined);
+            await coord.close();
+        }
+        expect(firstErr?.message).to.equal(
+            'covert restart requires a fresh contribution',
+        );
+        expect(secondErr?.message).to.equal(
+            'contribution reuses an opened outpoint or output script',
+        );
+    });
+
+    it('SaltDisclosures claims keys for one running round at a time', () => {
+        const first = pairPlayers(100, 101);
+        const a = encodeContribution(first.a).map(item => item.component);
+        const b = encodeContribution(first.b).map(item => item.component);
+        const disclosures = new SaltDisclosures();
+        const release = disclosures.reserve(a);
+        expect(() => disclosures.reserve(a)).to.throw(
+            'contribution overlaps another round using these disclosures',
+        );
+        // A disjoint contribution can run alongside
+        disclosures.reserve(b)();
+        release();
+        // Released and never opened: free again
+        disclosures.reserve(a)();
+        disclosures.record(a);
+        expect(() => disclosures.reserve(a)).to.throw(
+            'contribution reuses an opened outpoint or output script',
+        );
+    });
+
+    it('refuses a concurrent round that shares a contribution', async () => {
+        const coord = new FusionCoordinator({
+            minPlayers: 2,
+            atomTiers: [100n],
+        });
+        await coord.start('127.0.0.1');
+        const first = pairPlayers(102, 103);
+        const disclosures = new SaltDisclosures();
+        const args = {
+            host: '127.0.0.1',
+            port: coord.controlPort,
+            tokenId: TOKEN_ID,
+            atomTier: 100n,
+            contribution: first.a,
+            openSaltsOnRestart: true,
+            disclosures,
+            recvTimeoutMs: 5_000,
+        };
+        // Waits in the pool for a second player
+        const waiting = runWireRound(args).catch(() => undefined);
+        let err: Error | undefined;
+        try {
+            await runWireRound(args).catch(e => {
+                err = e as Error;
+            });
+        } finally {
+            await coord.close();
+            await waiting;
+        }
+        expect(err?.message).to.equal(
+            'contribution overlaps another round using these disclosures',
+        );
+    });
+
+    it('opens salts without waiting for covert sockets to close', async () => {
+        // Covert submits and closes are spread over up to 2s. The
+        // coordinator allows 1s for openings after RestartRound.
+        const coord = new FusionCoordinator({
+            minPlayers: 2,
+            atomTiers: [100n],
+            recvTimeoutMs: 1_000,
+            roundTimeoutMs: 3_000,
+        });
+        await coord.start('127.0.0.1');
+        const first = pairPlayers(104, 105);
+        const blamed = commitWithoutCovert(coord, first.b);
+        let err: Error | undefined;
+        try {
+            await runWireRound({
+                host: '127.0.0.1',
+                port: coord.controlPort,
+                tokenId: TOKEN_ID,
+                atomTier: 100n,
+                contribution: first.a,
+                openSaltsOnRestart: true,
+                disclosures: new SaltDisclosures(),
+                onRestart: () => {
+                    throw new Error('cleared');
+                },
+                recvTimeoutMs: 10_000,
+                covertRandSpanMs: 2_000,
+                covertTimeoutMs: 5_000,
+            });
+        } catch (e) {
+            err = e as Error;
+        } finally {
+            await blamed.catch(() => undefined);
+            await coord.close();
+        }
+        expect(err?.message).to.equal('cleared');
+    });
+
+    it('stops a failed retry while earlier covert sockets are closing', async () => {
+        const coord = new FusionCoordinator({
+            minPlayers: 2,
+            atomTiers: [100n],
+            recvTimeoutMs: 1_500,
+            roundTimeoutMs: 1_000,
+        });
+        await coord.start('127.0.0.1');
+        const first = pairPlayers(110, 111);
+        const retry = pairPlayers(112, 113);
+        const retryComponents = encodeContribution(retry.a).map(
+            item => item.component,
+        );
+        const disclosures = new SaltDisclosures();
+        const peers = [commitWithoutCovert(coord, first.b)];
+        const control = await connect('127.0.0.1', coord.controlPort);
+        // Sockets of the first attempt cannot finish until this opens
+        let openGate = () => {};
+        const gate = new Promise<void>(resolve => {
+            openGate = resolve;
+        });
+        let retrying = false;
+        let acked = 0;
+        let closed = 0;
+        const dialCovert = async () => {
+            const conn = await connect('127.0.0.1', coord.covertPort);
+            const isRetry = retrying;
+            const recv = conn.recvMessage.bind(conn);
+            const close = conn.close.bind(conn);
+            conn.recvMessage = async timeoutMs => {
+                const raw = await recv(timeoutMs);
+                if (isRetry) {
+                    acked += 1;
+                } else {
+                    await gate;
+                }
+                return raw;
+            };
+            conn.close = () => {
+                if (isRetry) {
+                    closed += 1;
+                }
+                close();
+            };
+            return conn;
+        };
+        const until = async (done: () => boolean, timeoutMs: number) => {
+            const deadline = Date.now() + timeoutMs;
+            while (!done() && Date.now() < deadline) {
+                await new Promise(resolve => setTimeout(resolve, 10));
+            }
+        };
+        let err: Error | undefined;
+        const round = runWireRound({
+            host: '127.0.0.1',
+            port: coord.controlPort,
+            tokenId: TOKEN_ID,
+            atomTier: 100n,
+            contribution: first.a,
+            openSaltsOnRestart: true,
+            disclosures,
+            onRestart: () => {
+                retrying = true;
+                peers.push(commitWithoutCovert(coord, retry.b));
+                return retry.a;
+            },
+            dialControl: async () => control,
+            dialCovert,
+            recvTimeoutMs: 10_000,
+        }).catch(e => {
+            err = e as Error;
+        });
+        try {
+            await until(() => acked === retryComponents.length, 10_000);
+            expect(acked).to.equal(retryComponents.length);
+            // Fail the retry
+            control.close();
+            await until(() => closed === retryComponents.length, 1_000);
+            expect(closed).to.equal(retryComponents.length);
+            // Still cleaning up, so the coins stay claimed
+            expect(() => disclosures.reserve(retryComponents)).to.throw(
+                'contribution overlaps another round using these disclosures',
+            );
+        } finally {
+            openGate();
+            await round;
+            await Promise.all(peers.map(peer => peer.catch(() => undefined)));
+            await coord.close();
+        }
+        expect(err?.message).to.equal('Connection closed');
+        disclosures.reserve(retryComponents)();
+    });
+
+    it('requires disclosures to open salts', async () => {
+        const first = pairPlayers(96, 97);
+        let err: Error | undefined;
+        await runWireRound({
+            host: '127.0.0.1',
+            port: 1,
+            tokenId: TOKEN_ID,
+            atomTier: 100n,
+            contribution: first.a,
+            openSaltsOnRestart: true,
+        }).catch(e => {
+            err = e as Error;
+        });
+        expect(err?.message).to.equal(
+            'openSaltsOnRestart requires disclosures shared across rounds',
+        );
+    });
+
+    it('waits for the verdict on the coordinator budget, not its own', async () => {
+        // The withholding peer holds its socket for 4s, so the verdict
+        // comes about 4s after the restart. The client's own receive
+        // budget (3 x 1s) is shorter than that.
+        const coord = new FusionCoordinator({
+            minPlayers: 2,
+            atomTiers: [100n],
+            recvTimeoutMs: 6_000,
+            roundTimeoutMs: 400,
+        });
+        await coord.start('127.0.0.1');
+        const first = pairPlayers(98, 99);
+        const blamed = commitWithoutCovert(coord, first.b);
+        let err: Error | undefined;
+        try {
+            await runWireRound({
+                host: '127.0.0.1',
+                port: coord.controlPort,
+                tokenId: TOKEN_ID,
+                atomTier: 100n,
+                contribution: first.a,
+                openSaltsOnRestart: true,
+                disclosures: new SaltDisclosures(),
+                onRestart: () => {
+                    throw new Error('cleared');
+                },
+                recvTimeoutMs: 1_000,
+                covertTimeoutMs: 3_000,
+            });
+        } catch (e) {
+            err = e as Error;
+        } finally {
+            await blamed.catch(() => undefined);
+            await coord.close();
+        }
+        expect(err?.message).to.equal('cleared');
+    });
+
+    it('pool status updates renew the wait for FusionBegin', async () => {
+        const coord = new FusionCoordinator({
+            minPlayers: 3,
+            atomTiers: [100n],
+        });
+        await coord.start('127.0.0.1');
+        const types = await getTypes();
+        const peers: FusionConnection[] = [];
+        const joinPeer = async () => {
+            const conn = await connect('127.0.0.1', coord.controlPort);
+            peers.push(conn);
+            await conn.sendMessage(
+                encodeMessage(types.ClientMessage, 'clienthello', {
+                    version: PROTOCOL_VERSION,
+                }),
+            );
+            await recvSkipStatus(conn, types, 3_000);
+            await conn.sendMessage(
+                encodeMessage(types.ClientMessage, 'joinpools', {
+                    pools: [
+                        {
+                            tokenId: Buffer.from(tokenIdToBytes(TOKEN_ID)),
+                            atomTier: 100n,
+                        },
+                    ],
+                    tags: [],
+                }),
+            );
+        };
+        let err: Error | undefined;
+        const first = runWireRound({
+            host: '127.0.0.1',
+            port: coord.controlPort,
+            tokenId: TOKEN_ID,
+            atomTier: 100n,
+            contribution: pairPlayers(108, 109).a,
+            recvTimeoutMs: 1_000,
+        }).catch(e => {
+            err = e as Error;
+        });
+        try {
+            // The pool fills 1.4s after the first join, past its 1s timeout
+            await new Promise(resolve => setTimeout(resolve, 700));
+            await joinPeer();
+            await new Promise(resolve => setTimeout(resolve, 700));
+            await joinPeer();
+            const begin = await recvSkipStatus(peers[1], types, 3_000);
+            expect(begin.field).to.equal('fusionbegin');
+            expect(err).to.equal(undefined);
+        } finally {
+            for (const conn of peers) {
+                conn.close();
+            }
+            await coord.close();
+            await first;
+        }
+    });
+
+    it('gives a late committer the full reveal window', async () => {
+        const coord = new FusionCoordinator({
+            minPlayers: 2,
+            atomTiers: [100n],
+            roundTimeoutMs: 1_500,
+        });
+        await coord.start('127.0.0.1');
+        const players = pairPlayers(106, 107);
+        // Commits at once, so its own 1.5s clock ends before the peer reveals
+        const early = runWireRound({
+            host: '127.0.0.1',
+            port: coord.controlPort,
+            tokenId: TOKEN_ID,
+            atomTier: 100n,
+            contribution: players.a,
+        }).catch(() => undefined);
+        try {
+            const late = await throughShare(coord, players.b, {
+                commitMs: 1_000,
+                revealMs: 900,
+            });
+            expect(late.shared.length).to.be.greaterThan(
+                late.components.length,
+            );
+            late.covert.stop();
+            late.conn.close();
+        } finally {
+            await coord.close();
+            await early;
+        }
+    });
+
+    it('waits for a slow retry before matching the cleared player', async () => {
+        const coord = new FusionCoordinator({
+            minPlayers: 2,
+            atomTiers: [100n],
+            recvTimeoutMs: 1_500,
+            roundTimeoutMs: 400,
+        });
+        await coord.start('127.0.0.1');
+        const first = pairPlayers(90, 91);
+        const retry = pairPlayers(92, 93);
+        const blamed = commitWithoutCovert(coord, first.b);
+        const honest = runWireRound({
+            host: '127.0.0.1',
+            port: coord.controlPort,
+            tokenId: TOKEN_ID,
+            atomTier: 100n,
+            contribution: first.a,
+            openSaltsOnRestart: true,
+            disclosures: new SaltDisclosures(),
+            // Longer than the coordinator's 1.5s PlayerCommit receive
+            onRestart: async () => {
+                await new Promise(resolve => setTimeout(resolve, 3_000));
+                return retry.a;
+            },
+            recvTimeoutMs: 10_000,
+            covertTimeoutMs: 3_000,
+        });
+        // The partner is already waiting when the honest player is cleared
+        const partnerRound = (async () => {
+            await blamed;
+            return runWireRound({
+                host: '127.0.0.1',
+                port: coord.controlPort,
+                tokenId: TOKEN_ID,
+                atomTier: 100n,
+                contribution: retry.b,
+                recvTimeoutMs: 10_000,
+                covertTimeoutMs: 3_000,
+            });
+        })();
+        try {
+            const [fused, partner] = await Promise.all([honest, partnerRound]);
+            expect(fused.txid).to.equal(partner.txid);
+        } finally {
+            await coord.close();
+        }
+    });
+
     it('rejects a mismatched ClientHello version', async () => {
         const coord = new FusionCoordinator({
             minPlayers: 2,
@@ -413,6 +961,33 @@ describe('FusionCoordinator wire round', function () {
             );
             expect(reply.field).to.equal('error');
             expect(String(reply.payload.message)).to.match(/version/i);
+        } finally {
+            client.close();
+            await coord.close();
+        }
+    });
+
+    it('advertises its round timeout in ServerHello', async () => {
+        const coord = new FusionCoordinator({
+            minPlayers: 2,
+            roundTimeoutMs: 30_000,
+        });
+        await coord.start('127.0.0.1');
+        const types = await getTypes();
+        const client = await connect('127.0.0.1', coord.controlPort);
+        try {
+            await client.sendMessage(
+                encodeMessage(types.ClientMessage, 'clienthello', {
+                    version: PROTOCOL_VERSION,
+                }),
+            );
+            const reply = decodeMessage(
+                types.ServerMessage,
+                await client.recvMessage(3_000),
+            );
+            expect(reply.field).to.equal('serverhello');
+            // A client keeps its post-reveal read open at least this long
+            expect(reply.payload.roundTimeoutMs).to.equal(60_000);
         } finally {
             client.close();
             await coord.close();
@@ -1369,6 +1944,7 @@ async function recvSkipStatus(
 async function throughShare(
     coord: FusionCoordinator,
     contribution: WireContribution,
+    delays: { commitMs?: number; revealMs?: number } = {},
 ): Promise<{
     conn: FusionConnection;
     covert: CovertSubmitter;
@@ -1425,6 +2001,7 @@ async function throughShare(
         feerate,
         encoded.map(item => item.salt),
     );
+    await new Promise(resolve => setTimeout(resolve, delays.commitMs ?? 0));
     await conn.sendMessage(
         encodeMessage(types.ClientMessage, 'playercommit', {
             initialCommitments: built.initialCommitments,
@@ -1458,6 +2035,7 @@ async function throughShare(
     });
     covert.scheduleConnections(Date.now(), 0, 0);
     await covert.waitUntilConnected(2_000);
+    await new Promise(resolve => setTimeout(resolve, delays.revealMs ?? 0));
     covert.scheduleSubmissions(
         Date.now(),
         components.map((component, i) => ({
@@ -1484,6 +2062,90 @@ async function throughShare(
  * Hello / join / commit / covert reveal, then pause so FusionResult cannot
  * be read. Used to prove the coordinator bounds the terminal send.
  */
+/** Commit, then pause before any covert component is sent. */
+async function commitWithoutCovert(
+    coord: FusionCoordinator,
+    contribution: WireContribution,
+): Promise<void> {
+    const types = await getTypes();
+    const conn = await connect('127.0.0.1', coord.controlPort);
+    try {
+        await conn.sendMessage(
+            encodeMessage(types.ClientMessage, 'clienthello', {
+                version: PROTOCOL_VERSION,
+            }),
+        );
+        const hello = await recvSkipStatus(conn, types, 3_000);
+        if (hello.field !== 'serverhello') {
+            throw new Error(`expected serverhello, got ${hello.field}`);
+        }
+        await conn.sendMessage(
+            encodeMessage(types.ClientMessage, 'joinpools', {
+                pools: [
+                    {
+                        tokenId: Buffer.from(tokenIdToBytes(TOKEN_ID)),
+                        atomTier: 100n,
+                    },
+                ],
+                tags: [],
+            }),
+        );
+        const begin = await recvSkipStatus(conn, types, 3_000);
+        if (begin.field !== 'fusionbegin') {
+            throw new Error(`expected fusionbegin, got ${begin.field}`);
+        }
+        const start = await recvSkipStatus(conn, types, 3_000);
+        if (start.field !== 'startround') {
+            throw new Error(`expected startround, got ${start.field}`);
+        }
+        const roundPubkey = Buffer.from(
+            start.payload.roundPubkey as Uint8Array,
+        );
+        const nonceRaw = start.payload.blindNoncePoints;
+        const noncePoints = Array.isArray(nonceRaw)
+            ? nonceRaw.map(point => Buffer.from(point as Uint8Array))
+            : [];
+        const encoded = encodeContribution(contribution);
+        const feerate =
+            typeof hello.payload.componentFeerate === 'bigint'
+                ? hello.payload.componentFeerate
+                : DEFAULT_FEE_SATS_PER_KB;
+        const built = buildPlayerCommit(
+            encoded.map(item => item.component),
+            roundPubkey,
+            noncePoints,
+            feerate,
+            encoded.map(item => item.salt),
+        );
+        await conn.sendMessage(
+            encodeMessage(types.ClientMessage, 'playercommit', {
+                initialCommitments: built.initialCommitments,
+                excessFee: built.excessFee,
+                satsPedersenTotalNonce: Buffer.from(
+                    built.satsPedersenTotalNonce,
+                ),
+                tokenPedersenTotalNonce: Buffer.from(
+                    built.tokenPedersenTotalNonce,
+                ),
+                randomNumberCommitment: Buffer.from(
+                    built.randomNumberCommitment,
+                ),
+                blindSigRequests: built.blindSigRequests.map(scalar =>
+                    Buffer.from(scalar),
+                ),
+            }),
+        );
+        const blinds = await recvSkipStatus(conn, types, 3_000);
+        if (blinds.field !== 'blindsigresponses') {
+            throw new Error(`expected blindsigresponses, got ${blinds.field}`);
+        }
+        conn.socket.pause();
+        await new Promise(resolve => setTimeout(resolve, 4_000));
+    } finally {
+        conn.close();
+    }
+}
+
 async function commitThenPause(
     coord: FusionCoordinator,
     contribution: WireContribution,

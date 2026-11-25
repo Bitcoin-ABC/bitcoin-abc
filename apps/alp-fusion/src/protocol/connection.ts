@@ -79,6 +79,21 @@ export class FusionConnection {
         });
     }
 
+    /**
+     * Listen for socket close. Call the returned function to drop the
+     * listener when another wait wins.
+     */
+    subscribeClose(listener: () => void): () => void {
+        if (this.destroyed) {
+            listener();
+            return () => undefined;
+        }
+        this.socket.once('close', listener);
+        return () => {
+            this.socket.off('close', listener);
+        };
+    }
+
     async sendMessage(msg: Uint8Array): Promise<void> {
         if (this.destroyed) {
             throw new Error('Connection closed');

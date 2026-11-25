@@ -134,6 +134,19 @@ fuses ALP without burning tokens.
 - **24. Covert unlinkability** — PlayerCommit stores
   `sha256(salt || component)`. The salt stays with the committer, so a
   covert reveal cannot be mapped back to that commitment.
+- **25. Blame / restart** — a covert timeout asks each committed player
+  to open `salt || component`. Only a player who opens every commitment
+  in time, and whose components all arrived, gets `BlameCleared` and
+  rejoins with `JoinPools` once it has fresh coins. Everyone else is
+  dropped, including a player who declines to open or misses the
+  deadline. Opening is opt-in (`openSaltsOnRestart`): it shows the
+  coordinator which components are the player's, and a client cannot
+  check that a component really went missing. A wallet keeps one
+  `SaltDisclosures` across rounds. It refuses a contribution that reuses
+  an opened outpoint or output script, or that overlaps a round still
+  running.
+  Blame that does not trust the coordinator (CashFusion-style proofs
+  encrypted to other players) is still open.
 
 **Aside:** [PRIVACY.md](./PRIVACY.md) concludes that alp-fusion is worth
 building. One round of 16 inputs has the same source count as a Monero ring.
@@ -145,7 +158,7 @@ common amount. The token supply stays auditable.
 Each item is one Differential. **15 and 18–19** are the lab bar: one
 opted-in Cashtab Android user completes a round against a staging
 coordinator.
-**20–25** are public launch. Cashtab HD work is a parallel track
+**20–26** are public launch. Cashtab HD work is a parallel track
 ([cashtab/ROADMAP.md](../../cashtab/ROADMAP.md) P0) and blocks 19.
 
 **No coordinator is deployed.** `pnpm start:coordinator` and
@@ -165,8 +178,8 @@ starts `FusionCoordinator` on `127.0.0.1`. There is no hostname to ping.
   for target `(tokenId, atomTier)`. Cashtab one-shots cannot fill pools.
 - **23. Public coordinator** — TLS + WSS, `minPlayers >= 8`, Chronik
   broadcast, URL in Cashtab config. Replaces staging defaults.
-- **25. Blame / restart + DoS limits** — recover a bad player; bound
-  unmatched covert blobs and sessions.
+- **26. Session DoS cap** — reject a new control session past a live
+  session limit. Unmatched covert blobs are already capped.
 
 Tor / onion inbound and Android background sessions (count/duration)
 follow public launch. They are not required for the first opted-in

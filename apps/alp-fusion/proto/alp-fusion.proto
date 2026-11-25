@@ -59,6 +59,10 @@ message ServerHello {
     required uint64 max_excess_fee = 4;
     repeated uint64 atom_tiers = 5;
     required uint32 min_players = 6;
+    // Longest the coordinator waits after a PlayerCommit for the other
+    // commitments and then the covert components, so a client can keep its
+    // control read open that long.
+    optional uint32 round_timeout_ms = 7;
 }
 
 message PoolRequest {
@@ -153,7 +157,16 @@ message FusionResult {
     optional string error = 5;
 }
 
-message RestartRound {}
+// Covert timeout: open your salts. verdict_timeout_ms is how long the
+// coordinator may take, from now, to send BlameCleared or Error.
+message RestartRound {
+    optional uint32 verdict_timeout_ms = 1;
+}
+
+// Blame phase verdict for a player whose opening matched. The player may
+// send JoinPools again once it has fresh coins; until then it is not in
+// any pool.
+message BlameCleared {}
 
 message Error {
     optional string message = 1;
@@ -163,11 +176,21 @@ message Ping {}
 
 message OK {}
 
+message SaltOpening {
+    required bytes salt = 1;
+    required bytes component = 2;
+}
+
+message SaltOpenings {
+    repeated SaltOpening openings = 1;
+}
+
 message ClientMessage {
     oneof msg {
         ClientHello clienthello = 1;
         JoinPools joinpools = 2;
         PlayerCommit playercommit = 3;
+        SaltOpenings saltopenings = 4;
     }
 }
 
@@ -183,6 +206,7 @@ message ServerMessage {
         FusionResult fusionresult = 8;
         RestartRound restartround = 9;
         Error error = 10;
+        BlameCleared blamecleared = 11;
     }
 }
 

@@ -141,3 +141,27 @@ export const COVERT = {
     /** `TOR_COOLDOWN_TIME` — remember recent SOCKS/Tor connect attempts. */
     torCooldownMs: 660_000,
 };
+
+/**
+ * ALP-only: longest a client waits for the blame verdict after it opens
+ * its salts, whatever `RestartRound.verdict_timeout_ms` the coordinator
+ * advertises.
+ */
+export const MAX_BLAME_VERDICT_MS = 120_000;
+
+/**
+ * ALP-only: most a coordinator waits for salt openings after a covert
+ * timeout. With {@link MAX_BLAME_SEND_MS} this keeps the advertised verdict
+ * time at half of {@link MAX_BLAME_VERDICT_MS}, leaving the rest for the
+ * client's network.
+ */
+export const MAX_BLAME_OPENING_MS = 40_000;
+
+/** ALP-only: most a coordinator spends on one blame-phase write. */
+export const MAX_BLAME_SEND_MS = 20_000;
+
+/**
+ * ALP-only: longest `ServerHello.round_timeout_ms` can stretch a client's
+ * wait after its covert reveals. A caller may set longer timeouts itself.
+ */
+export const MAX_COVERT_PHASE_MS = 120_000;
