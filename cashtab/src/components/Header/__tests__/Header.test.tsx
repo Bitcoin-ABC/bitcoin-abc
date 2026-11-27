@@ -121,11 +121,11 @@ describe('<Header />', () => {
             screen.getByText('XEC', { selector: 'span' }),
         ).toBeInTheDocument();
 
-        // No XECX held — 0% staked; "staked" links to XECX
+        // No XECX held — 0% staked; "staked" links to the Stake screen
         expect(screen.getByTitle('Staked')).toHaveTextContent('0% staked');
         expect(screen.getByRole('link', { name: 'staked' })).toHaveAttribute(
             'href',
-            `/token/${appConfig.vipTokens.xecx.tokenId}`,
+            '/stake',
         );
         expect(
             document.querySelector(`a[href="/token/${FIRMA.tokenId}"]`),
@@ -269,7 +269,7 @@ describe('<Header />', () => {
         expect(screen.getByTitle('Staked')).toHaveTextContent('50% staked');
         expect(screen.getByRole('link', { name: 'staked' })).toHaveAttribute(
             'href',
-            `/token/${appConfig.vipTokens.xecx.tokenId}`,
+            '/stake',
         );
 
         await waitFor(() => {

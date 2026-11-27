@@ -4,6 +4,7 @@
 
 import React from 'react';
 import styled from 'styled-components';
+import { Link } from 'react-router';
 
 const HeroCtn = styled.div`
     display: flex;
@@ -27,6 +28,14 @@ const HeroHeadline = styled.div`
     span {
         color: ${props => props.theme.genesisGreen};
     }
+`;
+
+const HeroCta = styled(Link)`
+    margin-top: 6px;
+    font-size: var(--text-sm);
+    line-height: var(--text-sm--line-height);
+    font-weight: 600;
+    color: ${props => props.theme.genesisGreen};
 `;
 
 const HeroSubline = styled.div`
@@ -55,13 +64,19 @@ interface StakeHeroProps {
     /** XECX APY in percent, or null while loading / unavailable */
     xecxApy: number | null;
     userLocale: string;
+    /** Show a link to the dedicated Stake screen (e.g. on the token page) */
+    showStakeLink?: boolean;
 }
 
 /**
  * Headline pitch for staking XEC as XECX: live APY plus the three facts that
  * matter to a new staker (daily XEC rewards, no lock-up, 1:1 unstake).
  */
-const StakeHero: React.FC<StakeHeroProps> = ({ xecxApy, userLocale }) => {
+const StakeHero: React.FC<StakeHeroProps> = ({
+    xecxApy,
+    userLocale,
+    showStakeLink = false,
+}) => {
     const renderedApy = formatApy(xecxApy, userLocale);
     return (
         <HeroCtn title="Staking APY">
@@ -78,6 +93,9 @@ const StakeHero: React.FC<StakeHeroProps> = ({ xecxApy, userLocale }) => {
                 Rewards paid daily in XEC · No lock-up · Unstake 1:1 to XEC
                 anytime
             </HeroSubline>
+            {showStakeLink && (
+                <HeroCta to="/stake">Stake or unstake XEC →</HeroCta>
+            )}
         </HeroCtn>
     );
 };

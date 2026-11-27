@@ -287,4 +287,9 @@ export const getFiatValueBucket = (fiatValue: number | null): string => {
  * Where a buy / redeem / swap was started from, so lift from a new entry
  * point (e.g. Convert) can be measured against the existing screens.
  */
-export type TradeSource = 'convert' | 'token_page' | 'deeplink' | 'alpswap';
+export type TradeSource =
+    | 'convert'
+    | 'token_page'
+    | 'deeplink'
+    | 'alpswap'
+    | 'stake';

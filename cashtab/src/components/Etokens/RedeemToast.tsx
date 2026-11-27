@@ -104,7 +104,11 @@ interface RedeemProgressToastProps {
     chronik: ChronikClient;
     offerTxid: string;
     toastId: Id;
+    /** Wording: "Redeeming" / "Redeemed" (default) or "Unstaking" / "Unstaked" */
+    verb?: RedeemToastVerb;
 }
+
+export type RedeemToastVerb = 'redeem' | 'unstake';
 
 /**
  * Instant-redeem toast: "Redeeming &lt;amount&gt; &lt;ticker&gt;" with a
@@ -116,6 +120,7 @@ export const RedeemProgressToast: React.FC<RedeemProgressToastProps> = ({
     chronik,
     offerTxid,
     toastId,
+    verb = 'redeem',
 }) => {
     const [isRedeemed, setIsRedeemed] = useState(false);
     const isRedeemedRef = useRef(false);
@@ -164,7 +169,13 @@ export const RedeemProgressToast: React.FC<RedeemProgressToastProps> = ({
         <RedeemToastRow aria-live="polite">
             <SpinnerToCheck complete={isRedeemed} />
             <span>
-                {isRedeemed ? 'Redeemed' : `Redeeming ${amountLabel} ${ticker}`}
+                {verb === 'unstake'
+                    ? isRedeemed
+                        ? 'Unstaked'
+                        : `Unstaking ${amountLabel} ${ticker}`
+                    : isRedeemed
+                      ? 'Redeemed'
+                      : `Redeeming ${amountLabel} ${ticker}`}
             </span>
         </RedeemToastRow>
     );
@@ -178,11 +189,13 @@ export const showInstantRedeemToast = ({
     ticker,
     chronik,
     offerTxid,
+    verb = 'redeem',
 }: {
     amountLabel: string;
     ticker: string;
     chronik: ChronikClient;
     offerTxid: string;
+    verb?: RedeemToastVerb;
 }): void => {
     const toastId = `redeem-${offerTxid}`;
     // Register before mount so a fast websocket sale is not toasted as "Sold"
@@ -194,6 +207,7 @@ export const showInstantRedeemToast = ({
             chronik={chronik}
             offerTxid={offerTxid}
             toastId={toastId}
+            verb={verb}
         />,
         {
             toastId,

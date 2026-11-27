@@ -5,7 +5,6 @@
 import React, { type ReactNode } from 'react';
 import styled from 'styled-components';
 import { Link } from 'react-router';
-import appConfig from 'config/app';
 import {
     ContactsIcon,
     AirdropIcon,
@@ -63,7 +62,7 @@ function getButtonsForVariant(
                 {
                     icon: <StakeIcon />,
                     label: 'Stake',
-                    to: `/token/${appConfig.vipTokens.xecx.tokenId}`,
+                    to: '/stake',
                 },
             ];
             if (showRewardsLink) {

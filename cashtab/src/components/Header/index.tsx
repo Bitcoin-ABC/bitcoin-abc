@@ -335,7 +335,7 @@ const BalanceCards: React.FC<BalanceCardsProps> = ({
     const stakedLabel = formatBalance(rolledXecx, appConfig.cashDecimals);
     const breakdownTooltipHtml = `<div style="display:grid;grid-template-columns:max-content auto;column-gap:0.35em;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-variant-numeric:tabular-nums"><span style="text-align:right">${liquidLabel}</span><span>${appConfig.ticker}</span><span style="text-align:right">${stakedLabel}</span><span>XECX</span></div>`;
 
-    const xecxHref = `/token/${appConfig.vipTokens.xecx.tokenId}`;
+    const xecxHref = '/stake';
 
     return (
         <BalanceXec>

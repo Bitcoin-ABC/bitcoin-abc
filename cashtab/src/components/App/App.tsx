@@ -30,6 +30,7 @@ import Configure from 'components/Configure/Configure';
 import SignVerifyMsg from 'components/SignVerifyMsg/SignVerifyMsg';
 import Rewards from 'components/Rewards';
 import AlpSwap from 'components/AlpSwap';
+import Stake from 'components/Stake';
 import NotFound from 'components/App/NotFound';
 import OnBoarding from 'components/OnBoarding';
 import Nfts from 'components/Nfts';
@@ -429,6 +430,10 @@ const App = () => {
                                                     <Route
                                                         path="/alpswap"
                                                         element={<AlpSwap />}
+                                                    />
+                                                    <Route
+                                                        path="/stake"
+                                                        element={<Stake />}
                                                     />
 
                                                     <Route

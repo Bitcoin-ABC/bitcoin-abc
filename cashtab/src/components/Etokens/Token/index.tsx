@@ -3687,7 +3687,11 @@ const Token: React.FC = () => {
                     )}
 
                     {tokenId === appConfig.vipTokens.xecx.tokenId && (
-                        <StakeHero xecxApy={xecxApy} userLocale={userLocale} />
+                        <StakeHero
+                            xecxApy={xecxApy}
+                            userLocale={userLocale}
+                            showStakeLink
+                        />
                     )}
                     <TokenStatsTable title="Token Stats">
                         <TokenStatsCol>

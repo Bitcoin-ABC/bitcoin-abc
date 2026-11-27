@@ -1118,6 +1118,11 @@ describe('<Token />', () => {
             'Unstake 1:1 to XEC anytime',
         );
 
+        // The hero links to the dedicated Stake screen
+        expect(
+            screen.getByRole('link', { name: 'Stake or unstake XEC →' }),
+        ).toHaveAttribute('href', '/stake');
+
         // XECX actions are labeled as staking
         expect(
             await screen.findByRole('button', { name: '+ Stake' }),
