@@ -9,10 +9,12 @@ import {
     waitForMainLoaded,
     FIRMA_FORMATTED_TICKER,
 } from '../fixture/common';
-import { DEFAULT_DUST_SATS } from 'ecash-lib';
+import { DEFAULT_DUST_SATS, parseAlp, parseEmppScript, Tx } from 'ecash-lib';
+import * as proto from '../../../../../modules/chronik-client/proto/chronik';
 import { atomsToUnit } from '../../src/amount';
 import { FIRMA_TOKEN, XEC_ASSET } from '../../src/supported-assets';
 import { createBip21Uri } from '../../src/bip21';
+import { cypressRequestBodyToUint8Array } from '../fixture/chronik-json-protobuf';
 import {
     runWithChronik,
     stubChronikBroadcastsFailure,
@@ -128,6 +130,60 @@ describe('Send', () => {
         cy.get('#recipient-address')
             .invoke('val', uri)
             .trigger('input', { force: true });
+    }
+
+    /**
+     * ALP SEND atom amounts from a Chronik `BroadcastTxsRequest` body.
+     */
+    function alpSendAtomsFromBroadcastBody(body: unknown): bigint[] {
+        const decoded = proto.BroadcastTxsRequest.decode(
+            cypressRequestBodyToUint8Array(body),
+        );
+        return decoded.rawTxs.flatMap(rawTx => {
+            const tx = Tx.deser(rawTx);
+            return tx.outputs.flatMap(output => {
+                const pushes = parseEmppScript(output.script) ?? [];
+                return pushes.flatMap(push => {
+                    const section = parseAlp(push);
+                    if (
+                        section?.txType !== 'SEND' ||
+                        !('sendAtomsArray' in section)
+                    ) {
+                        return [];
+                    }
+                    return section.sendAtomsArray;
+                });
+            });
+        });
+    }
+
+    /**
+     * CoinGecko stub with a non-1 Firma/JPY quote so fiat-primary mode converts
+     * FIRMA ↔ JPY (USDT proxy at 150 JPY).
+     */
+    function stubCoingeckoJpyPrices(): void {
+        cy.intercept(
+            {
+                method: 'GET',
+                url: /api\.coingecko\.com\/api\/v3\/simple\/price/,
+            },
+            req => {
+                const lastUpdated = Math.floor(Date.now() / 1000);
+                req.reply({
+                    statusCode: 200,
+                    body: {
+                        ecash: {
+                            jpy: 0.0075,
+                            last_updated_at: lastUpdated,
+                        },
+                        tether: {
+                            jpy: 150,
+                            last_updated_at: lastUpdated,
+                        },
+                    },
+                });
+            },
+        );
     }
 
     describe('BIP21 URI pasted into recipient field', () => {
@@ -1095,6 +1151,106 @@ describe('Send', () => {
             });
 
             cy.get('#main-screen').should('be.visible');
+        });
+    });
+
+    /**
+     * Fiat-primary + non-USD quote: BIP21 prefill shows fiat in the amount
+     * field and the correct FIRMA secondary. The built ALP SEND must use the
+     * requested token atoms (primary → asset via primaryToXec), not the fiat
+     * number as if it were FIRMA units.
+     */
+    it('builds the requested Firma atoms when fiat is primary (JPY BIP21 prefill)', () => {
+        const tokenQty = '0.0010';
+        const expectedAtoms = 10n;
+        const fiatDerivedAtoms = 1_500n;
+
+        stubCoingeckoJpyPrices();
+        runWithChronik(CHRONIK_STUB, () => {
+            stubChronikBroadcastsSuccess();
+            visitWithWalletMnemonic(TEST_MNEMONIC, {
+                requireHoldToSend: false,
+                primaryBalanceType: 'Fiat',
+                fiatCurrency: 'JPY',
+            });
+            waitForMainLoaded();
+            selectFirmaAsset();
+            openManualSendScreen();
+            pasteBip21UriIntoRecipient(
+                firmaTokenBip21Uri(WALLET_ADDRESS, tokenQty),
+            );
+
+            cy.get('#ticker-label').should('contain', 'JPY');
+            cy.get('#send-amount').should('have.value', '0.15000000');
+            cy.get('#fee-display .fee-value-secondary').should(
+                'contain',
+                `0.0010 ${FIRMA_FORMATTED_TICKER}`,
+            );
+            cy.get('#confirm-send').should('not.be.disabled').click();
+
+            cy.wait('@chronikBroadcastsSuccess').then(interception => {
+                const atoms = alpSendAtomsFromBroadcastBody(
+                    interception.request.body,
+                ).map(value => value.toString());
+                expect(atoms, 'built ALP SEND amounts').to.include(
+                    expectedAtoms.toString(),
+                );
+                expect(
+                    atoms,
+                    'must not build fiat-derived Firma amount',
+                ).not.to.include(fiatDerivedAtoms.toString());
+            });
+        });
+    });
+
+    /**
+     * Same conversion check as the BIP21 case, but with a plain address and a
+     * manually entered fiat amount (no payment URI).
+     */
+    it('builds the requested Firma atoms when fiat is primary (manual JPY amount)', () => {
+        const expectedAtoms = 10n;
+        const fiatDerivedAtoms = 1_500n;
+
+        stubCoingeckoJpyPrices();
+        runWithChronik(CHRONIK_STUB, () => {
+            stubChronikBroadcastsSuccess();
+            visitWithWalletMnemonic(TEST_MNEMONIC, {
+                requireHoldToSend: false,
+                primaryBalanceType: 'Fiat',
+                fiatCurrency: 'JPY',
+            });
+            waitForMainLoaded();
+            selectFirmaAsset();
+            openManualSendScreen();
+
+            cy.get('#recipient-address')
+                .clear()
+                .type(OTHER_RECIPIENT_ADDRESS)
+                .blur();
+            cy.get('#ticker-label').should('contain', 'JPY');
+            cy.get('#send-amount')
+                .clear()
+                .invoke('val', '0.15000000')
+                .trigger('input', { force: true })
+                .should('have.value', '0.15000000');
+            cy.get('#fee-display .fee-value-secondary').should(
+                'contain',
+                `0.0010 ${FIRMA_FORMATTED_TICKER}`,
+            );
+            cy.get('#confirm-send').should('not.be.disabled').click();
+
+            cy.wait('@chronikBroadcastsSuccess').then(interception => {
+                const atoms = alpSendAtomsFromBroadcastBody(
+                    interception.request.body,
+                ).map(value => value.toString());
+                expect(atoms, 'built ALP SEND amounts').to.include(
+                    expectedAtoms.toString(),
+                );
+                expect(
+                    atoms,
+                    'must not build fiat-derived Firma amount',
+                ).not.to.include(fiatDerivedAtoms.toString());
+            });
         });
     });
 

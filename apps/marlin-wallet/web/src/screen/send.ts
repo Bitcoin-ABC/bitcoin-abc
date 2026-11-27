@@ -672,7 +672,7 @@ export class SendScreen {
         const feeEstimate = estimateTokenSendFeeAndGas(
             this.params.ecashWallet,
             recipientAddress,
-            displayAmountPrimary,
+            this.primaryToXec(displayAmountPrimary),
             activeAssetDefinition(),
         );
 
@@ -1021,10 +1021,11 @@ export class SendScreen {
 
             const tokenId = activeTokenId();
             if (tokenId !== null) {
+                const amountAsset = this.primaryToXec(amountPrimary);
                 let atoms: bigint;
                 try {
                     atoms = BigInt(
-                        unitToAtoms(amountPrimary, activeAssetDecimals()),
+                        unitToAtoms(amountAsset, activeAssetDecimals()),
                     );
                 } catch {
                     return false;
@@ -1038,7 +1039,7 @@ export class SendScreen {
                     atoms,
                     activeAssetDefinition(),
                 ).build();
-                sendMessage = `Sent ${amountPrimary} ${activeAssetTicker()} to ${address}`;
+                sendMessage = `Sent ${amountAsset} ${activeAssetTicker()} to ${address}`;
             } else {
                 const amountXec = this.primaryToXec(amountPrimary);
                 const sats = unitToAtoms(amountXec, activeAssetDecimals());
