@@ -13,9 +13,11 @@ import {
     startCoordinator,
 } from '../../src/cli/coordinator.js';
 import {
+    ALP_MAX_ATOMS,
     DEFAULT_CONTROL_PORT,
     DEFAULT_COVERT_PORT,
     DEFAULT_MIN_PLAYERS,
+    MAX_PLAYERS,
 } from '../../src/protocol/constants.js';
 
 const CHRONIK = 'https://chronik.example';
@@ -62,6 +64,7 @@ describe('parseCoordinatorEnv', () => {
             controlPort: DEFAULT_CONTROL_PORT,
             covertPort: DEFAULT_COVERT_PORT,
             minPlayers: DEFAULT_MIN_PLAYERS,
+            atomTiers: [],
         });
     });
 
@@ -74,6 +77,7 @@ describe('parseCoordinatorEnv', () => {
                 CONTROL_PORT: '0',
                 COVERT_PORT: '9001',
                 MIN_PLAYERS: '2',
+                ATOM_TIERS: '1000, 100,1000',
             }),
         ).to.deep.equal({
             chronikUrls: [CHRONIK, 'http://127.0.0.1:8212'],
@@ -82,7 +86,21 @@ describe('parseCoordinatorEnv', () => {
             controlPort: 0,
             covertPort: 9001,
             minPlayers: 2,
+            atomTiers: [100n, 1000n],
         });
+    });
+
+    it('rejects a zero, non-numeric or over-48-bit ATOM_TIERS entry', () => {
+        for (const bad of ['0', '10,abc', (ALP_MAX_ATOMS + 1n).toString()]) {
+            expectConfigError(
+                () =>
+                    parseCoordinatorEnv({
+                        CHRONIK_URLS: CHRONIK,
+                        ATOM_TIERS: bad,
+                    }),
+                `ATOM_TIERS entry must be an integer from 1 to ${ALP_MAX_ATOMS}`,
+            );
+        }
     });
 
     it('rejects a Chronik URL with a trailing slash', () => {
@@ -177,15 +195,25 @@ describe('parseCoordinatorEnv', () => {
         );
     });
 
-    it('rejects MIN_PLAYERS below 2', () => {
-        expectConfigError(
-            () =>
-                parseCoordinatorEnv({
-                    CHRONIK_URLS: CHRONIK,
-                    MIN_PLAYERS: '1',
-                }),
-            'MIN_PLAYERS must be an integer >= 2',
-        );
+    it('rejects MIN_PLAYERS below 2 or above MAX_PLAYERS', () => {
+        // Each player can add 2 token outputs; more would exceed the ALP limit
+        expect(MAX_PLAYERS).to.equal(14);
+        for (const bad of ['1', String(MAX_PLAYERS + 1)]) {
+            expectConfigError(
+                () =>
+                    parseCoordinatorEnv({
+                        CHRONIK_URLS: CHRONIK,
+                        MIN_PLAYERS: bad,
+                    }),
+                `MIN_PLAYERS must be an integer from 2 to ${MAX_PLAYERS}`,
+            );
+        }
+        expect(
+            parseCoordinatorEnv({
+                CHRONIK_URLS: CHRONIK,
+                MIN_PLAYERS: String(MAX_PLAYERS),
+            }).minPlayers,
+        ).to.equal(MAX_PLAYERS);
     });
 
     it('prints usage on --help with exitCode 0', () => {

@@ -38,6 +38,7 @@ import {
     type TxOutput,
 } from 'ecash-lib';
 
+import { FEE_SHARE_PAD_SATS } from '../protocol/constants.js';
 import type {
     AssembleAlpSendParams,
     AssembledAlpSend,
@@ -344,10 +345,12 @@ function planAlpSendAssembly(
 
     if (requireFeeMatch) {
         const actualFee = inputSats - outputSats;
-        // Players round an equal share up. With one token input each, the
-        // merged surplus is at most tokenInputs.length - 1 sats. A wider
-        // gap is an underpay or a dropped change output.
-        const surplusLimit = BigInt(tokenInputs.length);
+        // Each player rounds its own share up and adds FEE_SHARE_PAD_SATS.
+        // With one token input each, the merged surplus stays below
+        // (pad + 1) per token input. A wider gap is an underpay or a
+        // dropped change output.
+        const surplusLimit =
+            BigInt(tokenInputs.length) * (FEE_SHARE_PAD_SATS + 1n);
         if (actualFee < feeSats || actualFee >= feeSats + surplusLimit) {
             throw new Error(
                 `fee mismatch: inputSats - outputSats = ${actualFee}, required feeSats ${feeSats} (surplus must be < ${surplusLimit}) at ${feePerKb} sat/kB (signedSerSize ${signedSerSize})`,

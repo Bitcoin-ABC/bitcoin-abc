@@ -12,7 +12,12 @@ import {
     DEFAULT_COVERT_PORT,
     DEFAULT_MIN_PLAYERS,
 } from '../protocol/constants.js';
-import { parseCsv, parseUint } from './parse.js';
+import {
+    parseCsv,
+    parseMinPlayers,
+    parseTierAtoms,
+    parseUint,
+} from './parse.js';
 
 /** Printed for `--help` and missing/invalid env. */
 export const COORDINATOR_ENV_USAGE = `Usage: pnpm start:coordinator
@@ -27,6 +32,8 @@ Optional:
   CONTROL_PORT          Control TCP port (default ${DEFAULT_CONTROL_PORT})
   COVERT_PORT           Covert TCP port (default ${DEFAULT_COVERT_PORT})
   MIN_PLAYERS           Players to start a round (default ${DEFAULT_MIN_PLAYERS})
+  ATOM_TIERS            Comma-separated pool tiers offered (atoms per fused
+                        output). Unset accepts any tier > 0.
   TLS_CERT              PEM cert path for TCP control and covert.
                         Requires TLS_KEY. Unset keeps those listeners plain.
   TLS_KEY               PEM key path. Requires TLS_CERT.
@@ -56,6 +63,8 @@ export interface CoordinatorConfig {
     controlPort: number;
     covertPort: number;
     minPlayers: number;
+    /** Tiers advertised in ServerHello and accepted on JoinPools. Empty: any > 0. */
+    atomTiers: bigint[];
     /**
      * WebSocket gateway port. Unset keeps the process TCP-only.
      * `wssCert` and `wssKey` are PEM paths; both or neither.
@@ -173,7 +182,8 @@ export function parseCoordinatorEnv(
             env.COVERT_PORT,
             DEFAULT_COVERT_PORT,
         ),
-        minPlayers: parseMinPlayers(env.MIN_PLAYERS),
+        minPlayers: parseMinPlayers(env.MIN_PLAYERS, fail),
+        atomTiers: parseAtomTiers(env.ATOM_TIERS),
         ...parseTcpTls(env),
         ...parseWss(env),
     };
@@ -258,15 +268,13 @@ function parsePort(
     return n;
 }
 
-function parseMinPlayers(raw: string | undefined): number {
-    if (raw === undefined || raw.trim() === '') {
-        return DEFAULT_MIN_PLAYERS;
+function parseAtomTiers(raw: string | undefined): bigint[] {
+    const tiers: bigint[] = [];
+    for (const part of parseCsv(raw)) {
+        const tier = parseTierAtoms('ATOM_TIERS entry', part, fail);
+        if (!tiers.includes(tier)) {
+            tiers.push(tier);
+        }
     }
-    const n = parseUint('MIN_PLAYERS', raw.trim(), fail);
-    if (n < 2) {
-        throw new CoordinatorConfigError(
-            `MIN_PLAYERS must be an integer >= 2, got ${raw}`,
-        );
-    }
-    return n;
+    return tiers.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }

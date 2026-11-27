@@ -222,7 +222,8 @@ describe('FusionClient WebSocket runRound', function () {
         };
         const base = {
             tokenId: TOKEN_ID,
-            atomTier: 100n,
+            atomTier: 50n,
+            minPlayers: 2,
             contribution,
         };
         let pathErr: Error | undefined;
@@ -298,7 +299,7 @@ async function fusePair(opts: {
     const broadcasts: string[] = [];
     const coord = new FusionCoordinator({
         minPlayers: 2,
-        atomTiers: [100n],
+        atomTiers: [50n],
         // FusionBegin advertises this host. A TCP covert dial cannot
         // reach it; the WebSocket runner must use /covert instead.
         covertDomain: '203.0.113.1',
@@ -328,6 +329,7 @@ async function fusePair(opts: {
     const scheme = opts.secure ? 'wss' : 'ws';
     const round = {
         url: `${scheme}://127.0.0.1:${port}`,
+        minPlayers: 2,
         recvTimeoutMs: 5_000,
         covertTimeoutMs: 5_000,
         covertRandSpanMs: 0,
@@ -337,7 +339,7 @@ async function fusePair(opts: {
     const client = new FusionClient({
         chronik: mockChronikWithToken(toHex(shaRmd160(pubkey))),
         tokenId: TOKEN_ID,
-        atomTier: 100n,
+        atomTier: 50n,
         keys: [{ sk, pubkey }],
         buildContribution: () => pair.a,
         runRound: createWebSocketRunRound(round),
@@ -348,7 +350,7 @@ async function fusePair(opts: {
             runWebSocketRound({
                 ...round,
                 tokenId: TOKEN_ID,
-                atomTier: 100n,
+                atomTier: 50n,
                 contribution: pair.b,
             }),
         ]);

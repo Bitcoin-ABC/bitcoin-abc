@@ -24,6 +24,7 @@ export {
 export type NodeFusionClientOptions = Omit<FusionClientOptions, 'runRound'> & {
     host: string;
     port: number;
+    minPlayers: RunWireRoundOptions['minPlayers'];
     connect?: RunWireRoundOptions['connect'];
     recvTimeoutMs?: number;
     pools?: RunWireRoundOptions['pools'];
@@ -44,6 +45,7 @@ export function createNodeFusionClient(
     const {
         host,
         port,
+        minPlayers,
         connect,
         recvTimeoutMs,
         pools,
@@ -63,6 +65,7 @@ export function createNodeFusionClient(
                     tokenId: args.tokenId,
                     atomTier: args.atomTier,
                     contribution: args.contribution,
+                    minPlayers,
                     connect,
                     recvTimeoutMs,
                     pools,

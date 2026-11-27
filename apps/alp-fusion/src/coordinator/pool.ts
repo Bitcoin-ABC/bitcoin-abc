@@ -9,6 +9,7 @@
  * No network, Tor, or protobuf — correctness scaffolding for later wire work.
  */
 import { DEFAULT_MIN_PLAYERS } from '../protocol/constants.js';
+import { assertMinPlayers } from '../protocol/players.js';
 import { poolKey, tokenIdToBytes } from '../protocol/hash.js';
 
 import { shuffleInPlaceCrypto } from './random.js';
@@ -39,10 +40,7 @@ export class PoolMatcher {
     private readonly minPlayers: number;
 
     constructor(minPlayers = DEFAULT_MIN_PLAYERS) {
-        if (!Number.isSafeInteger(minPlayers) || minPlayers < 2) {
-            throw new Error('minPlayers must be an integer >= 2');
-        }
-        this.minPlayers = minPlayers;
+        this.minPlayers = assertMinPlayers(minPlayers);
     }
 
     /**

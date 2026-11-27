@@ -34,7 +34,7 @@ import {
     buildPlayerCommit,
     readBlindSigScalars,
 } from '../../src/protocol/commit.js';
-import { PROTOCOL_VERSION } from '../../src/protocol/constants.js';
+import { MAX_PLAYERS, PROTOCOL_VERSION } from '../../src/protocol/constants.js';
 import {
     connect,
     listen,
@@ -108,11 +108,12 @@ function tokenOut(atoms: bigint, tag: number): FusionTokenOutput {
 function pairPlayers(
     i: number,
     j: number,
+    atoms = 50n,
 ): { a: WireContribution; b: WireContribution } {
-    const inputsA = [tokenIn(i, 50n, 0xa0 + i)];
-    const outsA = [tokenOut(50n, 0xb0 + i)];
-    const inputsB = [tokenIn(j, 50n, 0xa0 + j)];
-    const outsB = [tokenOut(50n, 0xb0 + j)];
+    const inputsA = [tokenIn(i, atoms, 0xa0 + i)];
+    const outsA = [tokenOut(atoms, 0xb0 + i)];
+    const inputsB = [tokenIn(j, atoms, 0xa0 + j)];
+    const outsB = [tokenOut(atoms, 0xb0 + j)];
     return {
         a: {
             tokenInputs: inputsA,
@@ -284,7 +285,7 @@ describe('FusionCoordinator wire round', function () {
         const inputsA = [tokenIn(0, 40n, 0xa1)];
         const outsA = [tokenOut(40n, 0xb1)];
         const inputsB = [tokenIn(1, 60n, 0xa2)];
-        const outsB = [tokenOut(25n, 0xb2), tokenOut(35n, 0xb3)];
+        const outsB = [tokenOut(40n, 0xb2), tokenOut(20n, 0xb3)];
         const fuelB = dustFuel(0xcd, 9);
         const fuel = fundFuel(
             [...inputsA, ...inputsB],
@@ -305,7 +306,7 @@ describe('FusionCoordinator wire round', function () {
         };
         const coord = new FusionCoordinator({
             minPlayers: 2,
-            atomTiers: [100n],
+            atomTiers: [40n],
             shuffleSeed: 42,
             recvTimeoutMs: 5_000,
             roundTimeoutMs: 8_000,
@@ -328,7 +329,8 @@ describe('FusionCoordinator wire round', function () {
                     host: '127.0.0.1',
                     port: coord.controlPort,
                     tokenId: TOKEN_ID,
-                    atomTier: 100n,
+                    atomTier: 40n,
+                    minPlayers: 2,
                     contribution: contribA,
                     recvTimeoutMs: 5_000,
                     covertTimeoutMs: 5_000,
@@ -337,7 +339,8 @@ describe('FusionCoordinator wire round', function () {
                     host: '127.0.0.1',
                     port: coord.controlPort,
                     tokenId: TOKEN_ID,
-                    atomTier: 100n,
+                    atomTier: 40n,
+                    minPlayers: 2,
                     contribution: contribB,
                     recvTimeoutMs: 5_000,
                     covertTimeoutMs: 5_000,
@@ -365,7 +368,7 @@ describe('FusionCoordinator wire round', function () {
             );
             expect(
                 [...alp.sendAtomsArray].sort((x, y) => Number(x - y)),
-            ).to.deep.equal([25n, 35n, 40n]);
+            ).to.deep.equal([20n, 40n, 40n]);
         } finally {
             await coord.close();
         }
@@ -374,7 +377,7 @@ describe('FusionCoordinator wire round', function () {
     it('assembles when maxEarlyCovert is below the component count', async () => {
         const coord = new FusionCoordinator({
             minPlayers: 2,
-            atomTiers: [100n],
+            atomTiers: [50n],
             maxEarlyCovert: 1,
             recvTimeoutMs: 5_000,
             roundTimeoutMs: 8_000,
@@ -396,7 +399,7 @@ describe('FusionCoordinator wire round', function () {
     it('drops a player who withholds covert components and retries', async () => {
         const coord = new FusionCoordinator({
             minPlayers: 2,
-            atomTiers: [100n],
+            atomTiers: [50n],
             recvTimeoutMs: 1_500,
             roundTimeoutMs: 400,
         });
@@ -408,7 +411,8 @@ describe('FusionCoordinator wire round', function () {
             host: '127.0.0.1',
             port: coord.controlPort,
             tokenId: TOKEN_ID,
-            atomTier: 100n,
+            atomTier: 50n,
+            minPlayers: 2,
             contribution: first.a,
             openSaltsOnRestart: true,
             disclosures: new SaltDisclosures(),
@@ -423,7 +427,8 @@ describe('FusionCoordinator wire round', function () {
                 host: '127.0.0.1',
                 port: coord.controlPort,
                 tokenId: TOKEN_ID,
-                atomTier: 100n,
+                atomTier: 50n,
+                minPlayers: 2,
                 contribution: retry.b,
                 recvTimeoutMs: 8_000,
                 covertTimeoutMs: 3_000,
@@ -441,7 +446,7 @@ describe('FusionCoordinator wire round', function () {
     it('refuses to open salts unless openSaltsOnRestart is set', async () => {
         const coord = new FusionCoordinator({
             minPlayers: 2,
-            atomTiers: [100n],
+            atomTiers: [50n],
             recvTimeoutMs: 1_500,
             roundTimeoutMs: 400,
         });
@@ -454,7 +459,8 @@ describe('FusionCoordinator wire round', function () {
                 host: '127.0.0.1',
                 port: coord.controlPort,
                 tokenId: TOKEN_ID,
-                atomTier: 100n,
+                atomTier: 50n,
+                minPlayers: 2,
                 contribution: first.a,
                 onRestart: () => {
                     throw new Error('must not be called');
@@ -477,7 +483,7 @@ describe('FusionCoordinator wire round', function () {
     it('rejects a retry that reuses an opened outpoint', async () => {
         const coord = new FusionCoordinator({
             minPlayers: 2,
-            atomTiers: [100n],
+            atomTiers: [50n],
             recvTimeoutMs: 1_500,
             roundTimeoutMs: 400,
         });
@@ -490,7 +496,8 @@ describe('FusionCoordinator wire round', function () {
                 host: '127.0.0.1',
                 port: coord.controlPort,
                 tokenId: TOKEN_ID,
-                atomTier: 100n,
+                atomTier: 50n,
+                minPlayers: 2,
                 contribution: first.a,
                 openSaltsOnRestart: true,
                 disclosures: new SaltDisclosures(),
@@ -513,7 +520,7 @@ describe('FusionCoordinator wire round', function () {
     it('refuses opened coins in a later round that shares disclosures', async () => {
         const coord = new FusionCoordinator({
             minPlayers: 2,
-            atomTiers: [100n],
+            atomTiers: [50n],
             recvTimeoutMs: 1_500,
             roundTimeoutMs: 400,
         });
@@ -529,7 +536,8 @@ describe('FusionCoordinator wire round', function () {
                 host: '127.0.0.1',
                 port: coord.controlPort,
                 tokenId: TOKEN_ID,
-                atomTier: 100n,
+                atomTier: 50n,
+                minPlayers: 2,
                 contribution: first.a,
                 openSaltsOnRestart: true,
                 disclosures,
@@ -543,7 +551,8 @@ describe('FusionCoordinator wire round', function () {
                 host: '127.0.0.1',
                 port: coord.controlPort,
                 tokenId: TOKEN_ID,
-                atomTier: 100n,
+                atomTier: 50n,
+                minPlayers: 2,
                 contribution: first.a,
                 openSaltsOnRestart: true,
                 disclosures,
@@ -595,6 +604,7 @@ describe('FusionCoordinator wire round', function () {
             port: coord.controlPort,
             tokenId: TOKEN_ID,
             atomTier: 100n,
+            minPlayers: 2,
             contribution: first.a,
             openSaltsOnRestart: true,
             disclosures,
@@ -621,7 +631,7 @@ describe('FusionCoordinator wire round', function () {
         // coordinator allows 1s for openings after RestartRound.
         const coord = new FusionCoordinator({
             minPlayers: 2,
-            atomTiers: [100n],
+            atomTiers: [50n],
             recvTimeoutMs: 1_000,
             roundTimeoutMs: 3_000,
         });
@@ -634,7 +644,8 @@ describe('FusionCoordinator wire round', function () {
                 host: '127.0.0.1',
                 port: coord.controlPort,
                 tokenId: TOKEN_ID,
-                atomTier: 100n,
+                atomTier: 50n,
+                minPlayers: 2,
                 contribution: first.a,
                 openSaltsOnRestart: true,
                 disclosures: new SaltDisclosures(),
@@ -657,7 +668,7 @@ describe('FusionCoordinator wire round', function () {
     it('stops a failed retry while earlier covert sockets are closing', async () => {
         const coord = new FusionCoordinator({
             minPlayers: 2,
-            atomTiers: [100n],
+            atomTiers: [50n],
             recvTimeoutMs: 1_500,
             roundTimeoutMs: 1_000,
         });
@@ -711,7 +722,8 @@ describe('FusionCoordinator wire round', function () {
             host: '127.0.0.1',
             port: coord.controlPort,
             tokenId: TOKEN_ID,
-            atomTier: 100n,
+            atomTier: 50n,
+            minPlayers: 2,
             contribution: first.a,
             openSaltsOnRestart: true,
             disclosures,
@@ -755,6 +767,7 @@ describe('FusionCoordinator wire round', function () {
             port: 1,
             tokenId: TOKEN_ID,
             atomTier: 100n,
+            minPlayers: 2,
             contribution: first.a,
             openSaltsOnRestart: true,
         }).catch(e => {
@@ -771,7 +784,7 @@ describe('FusionCoordinator wire round', function () {
         // budget (3 x 1s) is shorter than that.
         const coord = new FusionCoordinator({
             minPlayers: 2,
-            atomTiers: [100n],
+            atomTiers: [50n],
             recvTimeoutMs: 6_000,
             roundTimeoutMs: 400,
         });
@@ -784,7 +797,8 @@ describe('FusionCoordinator wire round', function () {
                 host: '127.0.0.1',
                 port: coord.controlPort,
                 tokenId: TOKEN_ID,
-                atomTier: 100n,
+                atomTier: 50n,
+                minPlayers: 2,
                 contribution: first.a,
                 openSaltsOnRestart: true,
                 disclosures: new SaltDisclosures(),
@@ -806,7 +820,7 @@ describe('FusionCoordinator wire round', function () {
     it('pool status updates renew the wait for FusionBegin', async () => {
         const coord = new FusionCoordinator({
             minPlayers: 3,
-            atomTiers: [100n],
+            atomTiers: [50n],
         });
         await coord.start('127.0.0.1');
         const types = await getTypes();
@@ -825,7 +839,7 @@ describe('FusionCoordinator wire round', function () {
                     pools: [
                         {
                             tokenId: Buffer.from(tokenIdToBytes(TOKEN_ID)),
-                            atomTier: 100n,
+                            atomTier: 50n,
                         },
                     ],
                     tags: [],
@@ -837,7 +851,8 @@ describe('FusionCoordinator wire round', function () {
             host: '127.0.0.1',
             port: coord.controlPort,
             tokenId: TOKEN_ID,
-            atomTier: 100n,
+            atomTier: 50n,
+            minPlayers: 3,
             contribution: pairPlayers(108, 109).a,
             recvTimeoutMs: 1_000,
         }).catch(e => {
@@ -864,7 +879,7 @@ describe('FusionCoordinator wire round', function () {
     it('gives a late committer the full reveal window', async () => {
         const coord = new FusionCoordinator({
             minPlayers: 2,
-            atomTiers: [100n],
+            atomTiers: [50n],
             roundTimeoutMs: 1_500,
         });
         await coord.start('127.0.0.1');
@@ -874,7 +889,8 @@ describe('FusionCoordinator wire round', function () {
             host: '127.0.0.1',
             port: coord.controlPort,
             tokenId: TOKEN_ID,
-            atomTier: 100n,
+            atomTier: 50n,
+            minPlayers: 2,
             contribution: players.a,
         }).catch(() => undefined);
         try {
@@ -896,7 +912,7 @@ describe('FusionCoordinator wire round', function () {
     it('waits for a slow retry before matching the cleared player', async () => {
         const coord = new FusionCoordinator({
             minPlayers: 2,
-            atomTiers: [100n],
+            atomTiers: [50n],
             recvTimeoutMs: 1_500,
             roundTimeoutMs: 400,
         });
@@ -908,7 +924,8 @@ describe('FusionCoordinator wire round', function () {
             host: '127.0.0.1',
             port: coord.controlPort,
             tokenId: TOKEN_ID,
-            atomTier: 100n,
+            atomTier: 50n,
+            minPlayers: 2,
             contribution: first.a,
             openSaltsOnRestart: true,
             disclosures: new SaltDisclosures(),
@@ -927,7 +944,8 @@ describe('FusionCoordinator wire round', function () {
                 host: '127.0.0.1',
                 port: coord.controlPort,
                 tokenId: TOKEN_ID,
-                atomTier: 100n,
+                atomTier: 50n,
+                minPlayers: 2,
                 contribution: retry.b,
                 recvTimeoutMs: 10_000,
                 covertTimeoutMs: 3_000,
@@ -936,6 +954,124 @@ describe('FusionCoordinator wire round', function () {
         try {
             const [fused, partner] = await Promise.all([honest, partnerRound]);
             expect(fused.txid).to.equal(partner.txid);
+        } finally {
+            await coord.close();
+        }
+    });
+
+    it('fails a round with fewer tier outputs than players', async () => {
+        const coord = new FusionCoordinator({
+            minPlayers: 2,
+            atomTiers: [50n],
+            recvTimeoutMs: 5_000,
+            roundTimeoutMs: 8_000,
+        });
+        await coord.start('127.0.0.1');
+        // B splits its 50 atoms 30 + 20, so only A has a 50-atom output and
+        // A's output would be identifiable. Fees and atoms still balance.
+        const inputsA = [tokenIn(70, 50n, 0xa0 + 70)];
+        const outsA = [tokenOut(50n, 0xb0 + 70)];
+        const inputsB = [tokenIn(71, 50n, 0xa0 + 71)];
+        const outsB = [tokenOut(30n, 0xb0 + 71), tokenOut(20n, 0xb0 + 72)];
+        // B carries the fuel: its extra dust output needs it
+        const a: WireContribution = {
+            tokenInputs: inputsA,
+            tokenOutputs: outsA,
+        };
+        const b: WireContribution = {
+            tokenInputs: inputsB,
+            tokenOutputs: outsB,
+            fuelInputs: fundFuel(
+                [...inputsA, ...inputsB],
+                [...outsA, ...outsB],
+                0xc0 + 71,
+                71,
+            ),
+        };
+        try {
+            const [honest, cheat] = await Promise.allSettled([
+                joinRound(coord, a),
+                throughShare(coord, b),
+            ]);
+            expect(honest.status).to.equal('rejected');
+            expect(
+                ((honest as PromiseRejectedResult).reason as Error).message,
+            ).to.match(/tier anonymity set too small: 1 outputs of 50 atoms/);
+            if (cheat.status !== 'rejected') {
+                cheat.value.covert.stop();
+                cheat.value.conn.close();
+            }
+        } finally {
+            await coord.close();
+        }
+    });
+
+    it('rejects JoinPools for tier 0 or a tier not offered', async () => {
+        const coord = new FusionCoordinator({
+            minPlayers: 2,
+            atomTiers: [50n],
+            recvTimeoutMs: 3_000,
+        });
+        await coord.start('127.0.0.1');
+        const types = await getTypes();
+        try {
+            for (const [tier, want] of [
+                [0n, 'pool.atomTier must be > 0'],
+                [2n ** 48n, 'pool.atomTier must be <= 281474976710655'],
+                [7n, 'pool.atomTier 7 is not offered'],
+            ] as const) {
+                const conn = await connect('127.0.0.1', coord.controlPort);
+                try {
+                    await conn.sendMessage(
+                        encodeMessage(types.ClientMessage, 'clienthello', {
+                            version: PROTOCOL_VERSION,
+                        }),
+                    );
+                    await recvSkipStatus(conn, types, 3_000);
+                    await conn.sendMessage(
+                        encodeMessage(types.ClientMessage, 'joinpools', {
+                            pools: [
+                                {
+                                    tokenId: Buffer.from(
+                                        tokenIdToBytes(TOKEN_ID),
+                                    ),
+                                    atomTier: tier,
+                                },
+                            ],
+                            tags: [],
+                        }),
+                    );
+                    const reply = await recvSkipStatus(conn, types, 3_000);
+                    expect(reply.field).to.equal('error');
+                    expect(reply.payload.message).to.equal(want);
+                } finally {
+                    conn.close();
+                }
+            }
+        } finally {
+            await coord.close();
+        }
+    });
+
+    it('refuses to commit a contribution without a tier output', async () => {
+        const coord = new FusionCoordinator({
+            minPlayers: 2,
+            atomTiers: [50n],
+            recvTimeoutMs: 3_000,
+        });
+        await coord.start('127.0.0.1');
+        const pair = pairPlayers(73, 74, 40n);
+        try {
+            const results = await Promise.allSettled([
+                joinRound(coord, pair.a),
+                joinRound(coord, pair.b),
+            ]);
+            for (const r of results) {
+                expect(r.status).to.equal('rejected');
+                expect(
+                    ((r as PromiseRejectedResult).reason as Error).message,
+                ).to.equal('contribution has no output of exactly 50 atoms');
+            }
         } finally {
             await coord.close();
         }
@@ -997,7 +1133,7 @@ describe('FusionCoordinator wire round', function () {
     it('rejects a burned contribution before PlayerCommit', async () => {
         const coord = new FusionCoordinator({
             minPlayers: 2,
-            atomTiers: [1n],
+            atomTiers: [40n],
             recvTimeoutMs: 5_000,
             roundTimeoutMs: 8_000,
         });
@@ -1018,7 +1154,8 @@ describe('FusionCoordinator wire round', function () {
                     host: '127.0.0.1',
                     port: coord.controlPort,
                     tokenId: TOKEN_ID,
-                    atomTier: 1n,
+                    atomTier: 40n,
+                    minPlayers: 2,
                     contribution: {
                         tokenInputs: [tokenIn(outIdx, 50n, tag)],
                         tokenOutputs: [tokenOut(40n, tag + 0x10)],
@@ -1042,7 +1179,7 @@ describe('FusionCoordinator wire round', function () {
     it('sends PoolStatusUpdate before FusionBegin', async () => {
         const coord = new FusionCoordinator({
             minPlayers: 2,
-            atomTiers: [100n],
+            atomTiers: [50n],
             recvTimeoutMs: 5_000,
         });
         await coord.start('127.0.0.1');
@@ -1066,7 +1203,7 @@ describe('FusionCoordinator wire round', function () {
                     pools: [
                         {
                             tokenId: Buffer.from(tokenIdToBytes(TOKEN_ID)),
-                            atomTier: 100n,
+                            atomTier: 50n,
                         },
                     ],
                     tags: [],
@@ -1096,7 +1233,7 @@ describe('FusionCoordinator wire round', function () {
     it('unregisters a disconnected waiter so a later join is not a ghost ready pool', async () => {
         const coord = new FusionCoordinator({
             minPlayers: 2,
-            atomTiers: [100n],
+            atomTiers: [50n],
             recvTimeoutMs: 3_000,
         });
         await coord.start('127.0.0.1');
@@ -1119,7 +1256,7 @@ describe('FusionCoordinator wire round', function () {
                     pools: [
                         {
                             tokenId: Buffer.from(tokenIdToBytes(TOKEN_ID)),
-                            atomTier: 100n,
+                            atomTier: 50n,
                         },
                     ],
                     tags: [],
@@ -1131,19 +1268,19 @@ describe('FusionCoordinator wire round', function () {
                     await ghost.recvMessage(3_000),
                 ).field,
             ).to.equal('poolstatusupdate');
-            expect(coord.matcher.size(TOKEN_ID, 100n)).to.equal(1);
+            expect(coord.matcher.size(TOKEN_ID, 50n)).to.equal(1);
 
             ghost.close();
             await ghost.whenClosed();
             const deadline = Date.now() + 2_000;
             while (
-                coord.matcher.size(TOKEN_ID, 100n) > 0 &&
+                coord.matcher.size(TOKEN_ID, 50n) > 0 &&
                 Date.now() < deadline
             ) {
                 await new Promise(r => setTimeout(r, 20));
             }
-            expect(coord.matcher.size(TOKEN_ID, 100n)).to.equal(0);
-            expect(coord.matcher.isReady(TOKEN_ID, 100n)).to.equal(false);
+            expect(coord.matcher.size(TOKEN_ID, 50n)).to.equal(0);
+            expect(coord.matcher.isReady(TOKEN_ID, 50n)).to.equal(false);
 
             const live = await connect('127.0.0.1', coord.controlPort);
             try {
@@ -1163,7 +1300,7 @@ describe('FusionCoordinator wire round', function () {
                         pools: [
                             {
                                 tokenId: Buffer.from(tokenIdToBytes(TOKEN_ID)),
-                                atomTier: 100n,
+                                atomTier: 50n,
                             },
                         ],
                         tags: [],
@@ -1178,7 +1315,7 @@ describe('FusionCoordinator wire round', function () {
                     status: { players: number };
                 }[];
                 expect(statuses[0].status.players).to.equal(1);
-                expect(coord.matcher.isReady(TOKEN_ID, 100n)).to.equal(false);
+                expect(coord.matcher.isReady(TOKEN_ID, 50n)).to.equal(false);
             } finally {
                 live.close();
             }
@@ -1226,7 +1363,7 @@ describe('FusionCoordinator wire round', function () {
     it('a late joiner does not abort an in-flight two-player round', async () => {
         const coord = new FusionCoordinator({
             minPlayers: 2,
-            atomTiers: [100n],
+            atomTiers: [40n],
             shuffleSeed: 42,
             recvTimeoutMs: 5_000,
             roundTimeoutMs: 8_000,
@@ -1236,7 +1373,7 @@ describe('FusionCoordinator wire round', function () {
             const inputsA = [tokenIn(0, 40n, 0xa1)];
             const outsA = [tokenOut(40n, 0xb1)];
             const inputsB = [tokenIn(1, 60n, 0xa2)];
-            const outsB = [tokenOut(25n, 0xb2), tokenOut(35n, 0xb3)];
+            const outsB = [tokenOut(40n, 0xb2), tokenOut(20n, 0xb3)];
             const fuelB = dustFuel(0xcd, 9);
             const fuel = fundFuel(
                 [...inputsA, ...inputsB],
@@ -1249,7 +1386,8 @@ describe('FusionCoordinator wire round', function () {
                 host: '127.0.0.1',
                 port: coord.controlPort,
                 tokenId: TOKEN_ID,
-                atomTier: 100n,
+                atomTier: 40n,
+                minPlayers: 2,
                 contribution: {
                     tokenInputs: inputsA,
                     tokenOutputs: outsA,
@@ -1269,14 +1407,15 @@ describe('FusionCoordinator wire round', function () {
                 expect(pred(), label).to.equal(true);
             };
             await waitUntil(
-                () => coord.matcher.size(TOKEN_ID, 100n) === 1,
+                () => coord.matcher.size(TOKEN_ID, 40n) === 1,
                 'first player should be waiting',
             );
             const runB = runWireRound({
                 host: '127.0.0.1',
                 port: coord.controlPort,
                 tokenId: TOKEN_ID,
-                atomTier: 100n,
+                atomTier: 40n,
+                minPlayers: 2,
                 contribution: {
                     tokenInputs: inputsB,
                     tokenOutputs: outsB,
@@ -1286,7 +1425,7 @@ describe('FusionCoordinator wire round', function () {
                 covertTimeoutMs: 5_000,
             });
             await waitUntil(
-                () => coord.matcher.size(TOKEN_ID, 100n) === 0,
+                () => coord.matcher.size(TOKEN_ID, 40n) === 0,
                 'pool should be taken into the round',
             );
 
@@ -1309,7 +1448,7 @@ describe('FusionCoordinator wire round', function () {
                         pools: [
                             {
                                 tokenId: Buffer.from(tokenIdToBytes(TOKEN_ID)),
-                                atomTier: 100n,
+                                atomTier: 40n,
                             },
                         ],
                         tags: [],
@@ -1334,7 +1473,7 @@ describe('FusionCoordinator wire round', function () {
     it('starts a second round from leftover waiters after the first settles', async () => {
         const coord = new FusionCoordinator({
             minPlayers: 2,
-            atomTiers: [100n],
+            atomTiers: [50n],
             recvTimeoutMs: 5_000,
             roundTimeoutMs: 8_000,
         });
@@ -1342,12 +1481,12 @@ describe('FusionCoordinator wire round', function () {
         const waitSize = async (n: number, label: string): Promise<void> => {
             const deadline = Date.now() + 5_000;
             while (
-                coord.matcher.size(TOKEN_ID, 100n) !== n &&
+                coord.matcher.size(TOKEN_ID, 50n) !== n &&
                 Date.now() < deadline
             ) {
                 await new Promise(r => setTimeout(r, 10));
             }
-            expect(coord.matcher.size(TOKEN_ID, 100n), label).to.equal(n);
+            expect(coord.matcher.size(TOKEN_ID, 50n), label).to.equal(n);
         };
         try {
             const first = pairPlayers(0, 1);
@@ -1369,7 +1508,7 @@ describe('FusionCoordinator wire round', function () {
     it('drops a taken player from their other JoinPools keys', async () => {
         const coord = new FusionCoordinator({
             minPlayers: 2,
-            atomTiers: [100n, 200n],
+            atomTiers: [50n, 200n],
             recvTimeoutMs: 5_000,
             roundTimeoutMs: 8_000,
         });
@@ -1390,30 +1529,32 @@ describe('FusionCoordinator wire round', function () {
         };
         try {
             const first = pairPlayers(0, 1);
-            const second = pairPlayers(2, 3);
+            const second = pairPlayers(2, 3, 200n);
             const runA = runWireRound({
                 host: '127.0.0.1',
                 port: coord.controlPort,
                 tokenId: TOKEN_ID,
-                atomTier: 100n,
+                atomTier: 50n,
+                minPlayers: 2,
                 contribution: first.a,
                 pools: [
-                    { tokenId: TOKEN_ID, atomTier: 100n },
+                    { tokenId: TOKEN_ID, atomTier: 50n },
                     { tokenId: TOKEN_ID, atomTier: 200n },
                 ],
                 recvTimeoutMs: 5_000,
                 covertTimeoutMs: 5_000,
             });
-            await waitSize(100n, 1, 'A waiting on 100');
+            await waitSize(50n, 1, 'A waiting on 50');
             expect(coord.matcher.size(TOKEN_ID, 200n)).to.equal(1);
             const runB = joinRound(coord, first.b);
-            await waitSize(100n, 0, '100 taken');
+            await waitSize(50n, 0, '50 taken');
             await waitSize(200n, 0, 'A dropped from 200');
             const runC = runWireRound({
                 host: '127.0.0.1',
                 port: coord.controlPort,
                 tokenId: TOKEN_ID,
                 atomTier: 200n,
+                minPlayers: 2,
                 contribution: second.a,
                 recvTimeoutMs: 5_000,
                 covertTimeoutMs: 5_000,
@@ -1423,6 +1564,7 @@ describe('FusionCoordinator wire round', function () {
                 port: coord.controlPort,
                 tokenId: TOKEN_ID,
                 atomTier: 200n,
+                minPlayers: 2,
                 contribution: second.b,
                 recvTimeoutMs: 5_000,
                 covertTimeoutMs: 5_000,
@@ -1437,7 +1579,7 @@ describe('FusionCoordinator wire round', function () {
     it('a bad covert peer does not reject the covert listener', async () => {
         const coord = new FusionCoordinator({
             minPlayers: 2,
-            atomTiers: [100n],
+            atomTiers: [50n],
             recvTimeoutMs: 5_000,
             roundTimeoutMs: 8_000,
         });
@@ -1471,7 +1613,7 @@ describe('FusionCoordinator wire round', function () {
     it('a mute waiter cannot stall tryStartReady for another pool', async () => {
         const coord = new FusionCoordinator({
             minPlayers: 2,
-            atomTiers: [100n, 200n],
+            atomTiers: [50n, 200n],
             recvTimeoutMs: 5_000,
             roundTimeoutMs: 8_000,
         });
@@ -1495,7 +1637,7 @@ describe('FusionCoordinator wire round', function () {
                     pools: [
                         {
                             tokenId: Buffer.from(tokenIdToBytes(TOKEN_ID)),
-                            atomTier: 100n,
+                            atomTier: 50n,
                         },
                     ],
                     tags: [],
@@ -1509,13 +1651,14 @@ describe('FusionCoordinator wire round', function () {
             ).to.equal('poolstatusupdate');
             mute.socket.pause();
 
-            const live = pairPlayers(14, 15);
+            const live = pairPlayers(14, 15, 200n);
             const [a, b] = await Promise.all([
                 runWireRound({
                     host: '127.0.0.1',
                     port: coord.controlPort,
                     tokenId: TOKEN_ID,
                     atomTier: 200n,
+                    minPlayers: 2,
                     contribution: live.a,
                     recvTimeoutMs: 5_000,
                     covertTimeoutMs: 5_000,
@@ -1525,6 +1668,7 @@ describe('FusionCoordinator wire round', function () {
                     port: coord.controlPort,
                     tokenId: TOKEN_ID,
                     atomTier: 200n,
+                    minPlayers: 2,
                     contribution: live.b,
                     recvTimeoutMs: 5_000,
                     covertTimeoutMs: 5_000,
@@ -1540,7 +1684,7 @@ describe('FusionCoordinator wire round', function () {
     it('a mute peer cannot stall FusionBegin for later rounds', async () => {
         const coord = new FusionCoordinator({
             minPlayers: 2,
-            atomTiers: [100n],
+            atomTiers: [50n],
             recvTimeoutMs: 2_000,
             roundTimeoutMs: 400,
         });
@@ -1564,7 +1708,7 @@ describe('FusionCoordinator wire round', function () {
                     pools: [
                         {
                             tokenId: Buffer.from(tokenIdToBytes(TOKEN_ID)),
-                            atomTier: 100n,
+                            atomTier: 50n,
                         },
                     ],
                     tags: [],
@@ -1610,7 +1754,7 @@ describe('FusionCoordinator wire round', function () {
                         componentFeerate: DEFAULT_FEE_SATS_PER_KB,
                         minExcessFee: 0n,
                         maxExcessFee: 300_000n,
-                        atomTiers: [100n],
+                        atomTiers: [50n],
                         minPlayers: 2,
                     }),
                 );
@@ -1634,7 +1778,8 @@ describe('FusionCoordinator wire round', function () {
                 host: '127.0.0.1',
                 port,
                 tokenId: TOKEN_ID,
-                atomTier: 100n,
+                atomTier: 50n,
+                minPlayers: 2,
                 contribution: pairPlayers(30, 31).a,
                 recvTimeoutMs: 3_000,
             });
@@ -1648,10 +1793,62 @@ describe('FusionCoordinator wire round', function () {
         }
     });
 
+    for (const [advertised, expected, message] of [
+        [2, 3, 'coordinator min_players is 2, expected 3'],
+        [1, 2, 'coordinator min_players is 1, expected 2'],
+        [2, 1, `minPlayers must be an integer from 2 to ${MAX_PLAYERS}, got 1`],
+        [
+            MAX_PLAYERS + 1,
+            MAX_PLAYERS + 1,
+            `minPlayers must be an integer from 2 to ${MAX_PLAYERS}, got ${MAX_PLAYERS + 1}`,
+        ],
+    ] as const) {
+        it(`refuses min_players ${advertised} when it expects ${expected}`, async () => {
+            const types = await getTypes();
+            let joined = false;
+            const { port, close } = await listen('127.0.0.1', 0, conn => {
+                void (async () => {
+                    await conn.recvMessage(3_000);
+                    await conn.sendMessage(
+                        encodeMessage(types.ServerMessage, 'serverhello', {
+                            numComponents: 3,
+                            componentFeerate: DEFAULT_FEE_SATS_PER_KB,
+                            minExcessFee: 0n,
+                            maxExcessFee: 300_000n,
+                            atomTiers: [50n],
+                            minPlayers: advertised,
+                        }),
+                    );
+                    await conn.recvMessage(3_000);
+                    joined = true;
+                })().catch(() => {
+                    conn.close();
+                });
+            });
+            try {
+                await runWireRound({
+                    host: '127.0.0.1',
+                    port,
+                    tokenId: TOKEN_ID,
+                    atomTier: 50n,
+                    minPlayers: expected,
+                    contribution: pairPlayers(32, 33).a,
+                    recvTimeoutMs: 3_000,
+                });
+                expect.fail('expected minPlayers rejection');
+            } catch (err) {
+                expect((err as Error).message).to.equal(message);
+                expect(joined).to.equal(false);
+            } finally {
+                await close();
+            }
+        });
+    }
+
     it('a mute peer after commit cannot pin the result send', async () => {
         const coord = new FusionCoordinator({
             minPlayers: 2,
-            atomTiers: [100n],
+            atomTiers: [50n],
             recvTimeoutMs: 2_000,
             roundTimeoutMs: 400,
         });
@@ -1688,7 +1885,7 @@ describe('FusionCoordinator wire round', function () {
     it('a disconnect after assemble fails signing so the next round can start', async () => {
         const coord = new FusionCoordinator({
             minPlayers: 2,
-            atomTiers: [100n],
+            atomTiers: [50n],
             recvTimeoutMs: 3_000,
             // Long enough that a missing failSign would stall this test.
             roundTimeoutMs: 8_000,
@@ -1731,7 +1928,7 @@ describe('FusionCoordinator wire round', function () {
         });
         const coord = new FusionCoordinator({
             minPlayers: 2,
-            atomTiers: [100n],
+            atomTiers: [50n],
             recvTimeoutMs: 3_000,
             roundTimeoutMs: 4_000,
             chronik: {
@@ -1775,7 +1972,7 @@ describe('FusionCoordinator wire round', function () {
         const pair = pairPlayers(42, 43);
         const coord = new FusionCoordinator({
             minPlayers: 2,
-            atomTiers: [100n],
+            atomTiers: [50n],
             recvTimeoutMs: 3_000,
             roundTimeoutMs: 4_000,
             chronik: {
@@ -1809,7 +2006,7 @@ describe('FusionCoordinator wire round', function () {
         const pair = pairPlayers(44, 45);
         const coord = new FusionCoordinator({
             minPlayers: 2,
-            atomTiers: [100n],
+            atomTiers: [50n],
             recvTimeoutMs: 3_000,
             roundTimeoutMs: 4_000,
             chronik: {
@@ -1852,7 +2049,7 @@ describe('FusionCoordinator wire round', function () {
         const pair = pairPlayers(46, 47);
         const coord = new FusionCoordinator({
             minPlayers: 2,
-            atomTiers: [100n],
+            atomTiers: [50n],
             recvTimeoutMs: 2_000,
             roundTimeoutMs: 2_000,
             chronik: {
@@ -1879,7 +2076,8 @@ describe('FusionCoordinator wire round', function () {
                     host: '127.0.0.1',
                     port: coord.controlPort,
                     tokenId: TOKEN_ID,
-                    atomTier: 100n,
+                    atomTier: 50n,
+                    minPlayers: 2,
                     contribution: pair.a,
                     chronik: lied,
                     recvTimeoutMs: 3_000,
@@ -1913,7 +2111,8 @@ function joinRound(
         host: '127.0.0.1',
         port: coord.controlPort,
         tokenId: TOKEN_ID,
-        atomTier: 100n,
+        atomTier: 50n,
+        minPlayers: 2,
         contribution,
         recvTimeoutMs: timeouts.recvTimeoutMs ?? 5_000,
         covertTimeoutMs: timeouts.covertTimeoutMs ?? 5_000,
@@ -1969,7 +2168,7 @@ async function throughShare(
             pools: [
                 {
                     tokenId: Buffer.from(tokenIdToBytes(TOKEN_ID)),
-                    atomTier: 100n,
+                    atomTier: 50n,
                 },
             ],
             tags: [],
@@ -2084,7 +2283,7 @@ async function commitWithoutCovert(
                 pools: [
                     {
                         tokenId: Buffer.from(tokenIdToBytes(TOKEN_ID)),
-                        atomTier: 100n,
+                        atomTier: 50n,
                     },
                 ],
                 tags: [],

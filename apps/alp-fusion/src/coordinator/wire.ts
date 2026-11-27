@@ -27,6 +27,7 @@ import {
 
 import { broadcastFusionTx, type FusionIndexer } from '../client/chronik.js';
 import {
+    ALP_MAX_ATOMS,
     DEFAULT_MIN_PLAYERS,
     MAX_BLAME_OPENING_MS,
     MAX_BLAME_SEND_MS,
@@ -58,6 +59,7 @@ import {
     type FusionChain,
 } from '../tx/matchInputs.js';
 import { applyCovertSignature, assembleFromComponents } from '../tx/sign.js';
+import { assertTierAnonymitySet } from '../tx/tier.js';
 
 import { PoolMatcher } from './pool.js';
 import type { PlayerId } from './types.js';
@@ -584,6 +586,11 @@ class ActiveRound {
                 allComponents,
                 this.feePerKb,
             ));
+            assertTierAnonymitySet(
+                assembled.sendAtomsArray,
+                this.atomTier,
+                this.playerIds.length,
+            );
         } catch (err) {
             const message = err instanceof Error ? err.message : String(err);
             this.finished = true;
@@ -1332,6 +1339,16 @@ export class FusionCoordinator {
             );
             if (typeof pool.atomTier !== 'bigint') {
                 return 'pool.atomTier: expected bigint';
+            }
+            if (pool.atomTier <= 0n) {
+                return 'pool.atomTier must be > 0';
+            }
+            if (pool.atomTier > ALP_MAX_ATOMS) {
+                return `pool.atomTier must be <= ${ALP_MAX_ATOMS}`;
+            }
+            const tiers = this.opts.atomTiers ?? [];
+            if (tiers.length > 0 && !tiers.includes(pool.atomTier)) {
+                return `pool.atomTier ${pool.atomTier} is not offered`;
             }
             parsed.push({ tokenId, atomTier: pool.atomTier });
         }

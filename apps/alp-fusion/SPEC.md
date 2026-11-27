@@ -14,10 +14,26 @@ inputs cannot be reliably linked to outputs.
 
 ## Pool model
 
-- A pool key is `(tokenId, atomTier)`.
-- Participants register only for tiers they can fund.
+- A pool key is `(tokenId, atomTier)`. `atomTier` (> 0) is the exact atom
+  amount of every fused output in that pool.
+- Each player outputs one token output of exactly `atomTier` atoms. Leftover
+  atoms go to that player's token change. The `atomTier` outputs are
+  interchangeable; change stays linkable to its own input by amount, but
+  not to any fused output.
+- The coordinator fails a round whose tx has fewer `atomTier` outputs than
+  players. Every client runs the same check before signing.
+- Participants register only for tiers they can fund. A coordinator may
+  restrict tiers (`ATOM_TIERS`, advertised in ServerHello).
+- Clients spend coins larger than the tier first, so each round fuses
+  more of the balance; coins of exactly the tier are re-fused last.
+- Each player pays a fee share sized from its own inputs and outputs plus
+  an even share of the tx overhead (`fairFeeShare`).
 - A round starts when `minPlayers` is reached (default
-  `DEFAULT_MIN_PLAYERS = 8`, matching CashFusion; tests may use `2`).
+  `DEFAULT_MIN_PLAYERS = 8`, matching CashFusion; tests may use `2`). At
+  most `MAX_PLAYERS = 14`: each player adds up to two token outputs (tier
+  output and token change), and an ALP SEND has at most 29.
+  Clients set their own `minPlayers` and refuse a coordinator that
+  advertises a different one.
 - One round = one fused transaction for one `tokenId`.
 
 ## Round sketch (CashFusion-shaped)
@@ -47,8 +63,8 @@ Aligned with Electrum ABC CashFusion ideas, extended for ALP:
 - Never burn tokens: every input atom appears in outputs (minus explicit,
   user-visible policy if any — default is full conservation).
 - Respect ALP / wallet policy limits (notably max **29** token outputs per tx).
-- Token output amounts should be randomly chunked (avoid fingerprintable
-  even splits).
+- Fused token outputs are equal (`atomTier` atoms); only change amounts
+  vary.
 - **Chained ALP txs** can extend a single logical fusion beyond 29 outs (see
   below) — the 29 cap is per transaction, not a hard cap on round size.
 
@@ -137,11 +153,11 @@ supply stays auditable.
 
 ## Privacy properties (claims)
 
-| Property                                             | When claimed                                          |
-| ---------------------------------------------------- | ----------------------------------------------------- |
-| Atomic conservation                                  | From first correct implementation                     |
-| On-chain input↔output unlinkability inside the round | When pools are deep enough and outputs are randomized |
-| Coordinator cannot trivially map IP → components     | Only after covert/Tor-class networking                |
+| Property                                             | When claimed                                                     |
+| ---------------------------------------------------- | ---------------------------------------------------------------- |
+| Atomic conservation                                  | From first correct implementation                                |
+| On-chain input↔output unlinkability inside the round | When pools are deep enough; fused outputs are equal-amount tiers |
+| Coordinator cannot trivially map IP → components     | Only after covert/Tor-class networking                           |
 
 ## Wallet integration target
 

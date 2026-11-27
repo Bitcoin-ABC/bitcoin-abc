@@ -150,6 +150,13 @@ fuses ALP without burning tokens.
   running.
   Blame that does not trust the coordinator (CashFusion-style proofs
   encrypted to other players) is still open.
+- **27. Equal-amount tiers** — `atomTier` is the exact atom amount of every
+  fused output in a pool; leftover atoms go to token change. Before this,
+  each fused output carried its input's atoms, so outputs matched inputs by
+  amount. The coordinator fails a round with fewer tier outputs than
+  players, and clients check the same before signing. Fee shares are per
+  player (`fairFeeShare`), so rounds can mix players with and without token
+  change. `ATOM_TIERS` restricts the tiers a coordinator offers.
 
 **Aside:** [PRIVACY.md](./PRIVACY.md) concludes that alp-fusion is worth
 building. One round of 16 inputs has the same source count as a Monero ring.
@@ -161,7 +168,7 @@ common amount. The token supply stays auditable.
 Each item is one Differential. **15 and 18–19** are the lab bar: one
 opted-in Cashtab Android user completes a round against a staging
 coordinator.
-**20–26** are public launch. Cashtab HD work is a parallel track
+**20–26 and 28–30** are public launch. Cashtab HD work is a parallel track
 ([cashtab/ROADMAP.md](../../cashtab/ROADMAP.md) P0) and blocks 19.
 
 **No coordinator is deployed.** `pnpm start:coordinator` and
@@ -183,7 +190,19 @@ starts `FusionCoordinator` on `127.0.0.1`. There is no hostname to ping.
   broadcast, URL in Cashtab config. Replaces staging defaults.
 - **26. Session DoS cap** — reject a new control session past a live
   session limit. Unmatched covert blobs are already capped.
+- **28. Deploy kit** — Dockerfile, systemd unit, Caddyfile, onion service,
+  and daemon setup for a staging coordinator (15).
+- **29. Trustless blame** — blame without opening salts to the coordinator
+  (CashFusion-style proofs encrypted to other players), and blame for a
+  player who stops before signing. Until then, `openSaltsOnRestart` is
+  opt-in and a withholder is only identified among players who trust the
+  coordinator.
+- **30. Tor for wallets** — clients reach the coordinator over Tor (onion
+  service) with per-connection circuit isolation for covert sockets.
+  **Required for network privacy**, not a post-launch extra: without it the
+  coordinator links control and covert connections by IP. Node daemons
+  have the SOCKS5 hook today; Cashtab needs embedded Tor
+  ([cashtab/ROADMAP.md](../../cashtab/ROADMAP.md)).
 
-Tor / onion inbound and Android background sessions (count/duration)
-follow public launch. They are not required for the first opted-in
+Android background sessions (count/duration) follow the first Cashtab
 round. See [cashtab/ROADMAP.md](../../cashtab/ROADMAP.md) P4.

@@ -29,6 +29,8 @@ export interface WebSocketTlsOptions {
  */
 export interface WebSocketRunRoundOptions {
     url: string;
+    /** Players this client expects in a round; see `runWireRound` */
+    minPlayers: number;
     recvTimeoutMs?: number;
     pools?: { tokenId: string; atomTier: bigint }[];
     covertRandSpanMs?: number;
@@ -91,6 +93,7 @@ export async function runWebSocketRound(
             tokenId: opts.tokenId,
             atomTier: opts.atomTier,
             contribution: opts.contribution,
+            minPlayers: opts.minPlayers,
             recvTimeoutMs: opts.recvTimeoutMs,
             pools: opts.pools,
             covertRandSpanMs: opts.covertRandSpanMs,

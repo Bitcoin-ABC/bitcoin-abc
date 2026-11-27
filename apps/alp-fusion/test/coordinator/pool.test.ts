@@ -8,6 +8,7 @@ import {
     DEFAULT_MIN_PLAYERS,
     PoolMatcher,
 } from '../../src/coordinator/pool.js';
+import { MAX_PLAYERS } from '../../src/protocol/constants.js';
 
 const TOKEN_ID =
     '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
@@ -97,6 +98,13 @@ describe('PoolMatcher', () => {
         expect(() => new PoolMatcher(2.5)).to.throw(/integer/);
         expect(() => new PoolMatcher(NaN)).to.throw(/integer/);
         expect(() => new PoolMatcher(1)).to.throw(/integer/);
+    });
+
+    it('rejects more players than the ALP output limit allows', () => {
+        expect(() => new PoolMatcher(MAX_PLAYERS + 1)).to.throw(
+            `from 2 to ${MAX_PLAYERS}`,
+        );
+        expect(() => new PoolMatcher(MAX_PLAYERS)).not.to.throw();
     });
 
     it('unregister drops a waiter and is a no-op after takeReady', () => {

@@ -28,6 +28,7 @@ import {
     MAX_COVERT_PHASE_MS,
     PROTOCOL_VERSION,
 } from '../protocol/constants.js';
+import { assertMinPlayers } from '../protocol/players.js';
 import {
     connect,
     type ConnectOptions,
@@ -53,6 +54,7 @@ import {
     prevOutsFromContribution,
     signOwnedInputs,
 } from '../tx/sign.js';
+import { assertTierAnonymitySet } from '../tx/tier.js';
 
 type ProtoTypes = Awaited<ReturnType<typeof getTypes>>;
 
@@ -119,6 +121,12 @@ export interface RunWireRoundOptions {
     tokenId: string;
     atomTier: bigint;
     contribution: WireContribution;
+    /**
+     * Players this client expects in a round, from its own config. A
+     * ServerHello with a different `min_players` is refused: the anonymity
+     * check and the fee share both depend on it.
+     */
+    minPlayers: number;
     connect?: ConnectOptions;
     recvTimeoutMs?: number;
     /**
@@ -221,6 +229,15 @@ export async function runWireRound(
             typeof hello.payload.componentFeerate === 'bigint'
                 ? hello.payload.componentFeerate
                 : DEFAULT_FEE_SATS_PER_KB;
+        // A round takes exactly min_players; each needs a tier output
+        const roundPlayers = assertMinPlayers(opts.minPlayers);
+        // Don't let the coordinator pick a smaller anonymity set
+        if (hello.payload.minPlayers !== roundPlayers) {
+            throw new Error(
+                `coordinator min_players is ${String(hello.payload.minPlayers)}, ` +
+                    `expected ${roundPlayers}`,
+            );
+        }
 
         const joinKeys = opts.pools ?? [
             { tokenId: opts.tokenId, atomTier: opts.atomTier },
@@ -254,6 +271,14 @@ export async function runWireRound(
             );
             if (!joinedPool) {
                 throw new Error('FusionBegin pool mismatch');
+            }
+            const atomTier = begin.payload.atomTier;
+            if (
+                !contribution.tokenOutputs.some(out => out.atoms === atomTier)
+            ) {
+                throw new Error(
+                    `contribution has no output of exactly ${atomTier} atoms`,
+                );
             }
             const covertDomain = Buffer.from(
                 begin.payload.covertDomain as Uint8Array,
@@ -471,6 +496,14 @@ export async function runWireRound(
                             feerate,
                         );
                         assertOwnOutputsPresent(assembled, contribution);
+                        // Do not sign a round whose fused outputs could be
+                        // told apart: one tier output from each other player
+                        assertTierAnonymitySet(
+                            assembled.sendAtomsArray,
+                            atomTier,
+                            roundPlayers,
+                            contribution.tokenOutputs.map(out => out.atoms),
+                        );
                         if (opts.chronik) {
                             await assertFusionInputsMatchChain(
                                 opts.chronik,

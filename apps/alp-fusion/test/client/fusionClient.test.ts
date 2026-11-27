@@ -343,6 +343,7 @@ describe('FusionClient', () => {
             keys: [{ sk, pubkey }],
             host: 'coord.example',
             port: 8788,
+            minPlayers: 2,
             buildContribution: contribFromCoins,
             runRound: async args => {
                 seen.push(args);

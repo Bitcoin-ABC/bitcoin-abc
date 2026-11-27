@@ -70,6 +70,7 @@ export async function startCoordinator(
         host: config.host,
         covertDomain: config.covertDomain,
         minPlayers: config.minPlayers,
+        atomTiers: config.atomTiers,
         chronik,
         ...(config.wssPort === undefined
             ? {}
@@ -99,7 +100,10 @@ export async function startCoordinator(
                 (ports.wssPort === undefined ? '' : `wss=${ports.wssPort} `) +
                 (tlsCert === undefined ? '' : 'tls=1 ') +
                 `advertise=${config.covertDomain} ` +
-                `minPlayers=${config.minPlayers}`,
+                `minPlayers=${config.minPlayers}` +
+                (config.atomTiers.length === 0
+                    ? ''
+                    : ` atomTiers=${config.atomTiers.join(',')}`),
         );
         return {
             config,

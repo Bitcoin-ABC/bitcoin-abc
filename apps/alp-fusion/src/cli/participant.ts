@@ -17,10 +17,11 @@
  * coordinator's) so the equal fee share matches the merged tx.
  */
 import { ChronikClient } from 'chronik-client';
-import { DEFAULT_DUST_SATS, Script } from 'ecash-lib';
+import { Script } from 'ecash-lib';
 import { Wallet } from 'ecash-wallet';
 
 import type { FusionChronik } from '../client/chronik.js';
+import { buildTierContribution } from '../client/contribution.js';
 import { freshChangeScripts, hdFusionKeys } from '../client/hdWallet.js';
 import {
     FusionClient,
@@ -30,13 +31,16 @@ import {
 } from '../client/fusionClient.js';
 import { createNodeFusionClient } from '../node.js';
 import {
-    ALP_MAX_OUTPUTS,
     DEFAULT_CONTROL_PORT,
     DEFAULT_MIN_PLAYERS,
 } from '../protocol/constants.js';
 import type { WireContribution } from '../protocol/components.js';
-import { estimateAlpSendFeeSats } from '../tx/assemble.js';
-import { parseCsv, parseUint } from './parse.js';
+import {
+    parseCsv,
+    parseMinPlayers,
+    parseTierAtoms,
+    parseUint,
+} from './parse.js';
 
 /** Printed for `--help` and missing/invalid env. */
 export const PARTICIPANT_ENV_USAGE = `Usage: pnpm start:participant
@@ -45,9 +49,9 @@ Config via .env (copy env.sample). Required:
   MNEMONIC              12 or 24 lowercase words, single spaces
   CHRONIK_URLS          Comma-separated Chronik HTTP(S) URLs
   TOKEN_ID              64-hex ALP token id to fuse
+  ATOM_TIER             Pool tier: atoms in each fused output (> 0)
 
 Optional:
-  ATOM_TIER             Pool tier to join (default 0)
   COORDINATOR_HOST      Coordinator control host (default 127.0.0.1)
   CONTROL_PORT          Coordinator control port (default ${DEFAULT_CONTROL_PORT})
   MIN_PLAYERS           Must match the coordinator (default ${DEFAULT_MIN_PLAYERS})
@@ -168,70 +172,33 @@ export function parseParticipantEnv(
         atomTier: parseAtomTier(env.ATOM_TIER),
         coordinatorHost: host,
         controlPort: parsePort(env.CONTROL_PORT, DEFAULT_CONTROL_PORT),
-        minPlayers: parseMinPlayers(env.MIN_PLAYERS),
+        minPlayers: parseMinPlayers(env.MIN_PLAYERS, fail),
         once,
     };
 }
 
 /**
- * One token UTXO, one fuel UTXO, one dust token output, one XEC change.
- * Returns no token inputs when the wallet cannot fund that shape (idle).
- *
- * Fee share is `ceil(roundFee / minPlayers)`. Callers in the same round
- * must pass the same `minPlayers` the coordinator used.
+ * Tier contribution for the daemon: a token coin with at least `atomTier`
+ * atoms (larger coins first, see {@link buildTierContribution}), one fused
+ * output of exactly `atomTier`, token change for the rest, XEC change. Idle
+ * when the wallet cannot fund it.
  *
  * @param coins - UTXOs from {@link loadWireInputsFromChronik}
- * @param minPlayers - Players in the round, including this one
+ * @param atomTier - Pool tier
+ * @param minPlayers - Players in the round (must match the coordinator)
+ * @param outputs - Fresh scripts for the fused output and the two changes
  */
 export function buildParticipantContribution(
     coins: LoadedCoins,
+    atomTier: bigint,
     minPlayers: number,
-    outputs: { tokenOutputScript?: Script; changeScript?: Script } = {},
+    outputs: {
+        tokenOutputScript: Script;
+        tokenChangeScript: Script;
+        changeScript: Script;
+    },
 ): WireContribution {
-    if (!Number.isSafeInteger(minPlayers) || minPlayers < 2) {
-        throw new Error('minPlayers must be an integer >= 2');
-    }
-    const empty: WireContribution = { tokenInputs: [], tokenOutputs: [] };
-    const token = coins.tokenInputs.find(
-        inp => inp.atoms > 0n && inp.sats > 0n,
-    );
-    if (!token) {
-        return empty;
-    }
-    const feeShare = roundFeeShare(minPlayers, token.script);
-    const dust = DEFAULT_DUST_SATS;
-    const fuels = (coins.fuelInputs ?? [])
-        .filter(fuel => fuel.atoms === 0n && fuel.sats > 0n)
-        .sort((a, b) => {
-            if (a.sats < b.sats) {
-                return -1;
-            }
-            if (a.sats > b.sats) {
-                return 1;
-            }
-            return 0;
-        });
-    for (const fuel of fuels) {
-        const change = token.sats + fuel.sats - dust - feeShare;
-        if (change < dust) {
-            continue;
-        }
-        return {
-            tokenInputs: [token],
-            fuelInputs: [fuel],
-            tokenOutputs: [
-                {
-                    script: outputs.tokenOutputScript ?? token.script,
-                    atoms: token.atoms,
-                    sats: dust,
-                },
-            ],
-            xecOutputs: [
-                { script: outputs.changeScript ?? token.script, sats: change },
-            ],
-        };
-    }
-    return empty;
+    return buildTierContribution(coins, { atomTier, minPlayers, ...outputs });
 }
 
 /**
@@ -273,6 +240,7 @@ export async function startParticipant(
         chronik,
         tokenId: config.tokenId,
         atomTier: config.atomTier,
+        minPlayers: config.minPlayers,
         keys: async () => {
             await wallet.syncAndDiscoverAddresses({
                 startReceiveIndex: wallet.receiveIndex,
@@ -281,14 +249,14 @@ export async function startParticipant(
             return hdFusionKeys(wallet, config.tokenId);
         },
         buildContribution: coins => {
-            const [tokenOutputScript, changeScript] = freshChangeScripts(
-                wallet,
-                2,
+            const [tokenOutputScript, tokenChangeScript, changeScript] =
+                freshChangeScripts(wallet, 3);
+            return buildParticipantContribution(
+                coins,
+                config.atomTier,
+                config.minPlayers,
+                { tokenOutputScript, tokenChangeScript, changeScript },
             );
-            return buildParticipantContribution(coins, config.minPlayers, {
-                tokenOutputScript,
-                changeScript,
-            });
         },
         runRound: deps.runRound,
         onIteration: outcome => {
@@ -352,45 +320,6 @@ export async function startParticipantFromEnv(
     return startParticipant(parseParticipantEnv(env, argv), deps);
 }
 
-/**
- * Fee this player should add for a round of `minPlayers` identical shapes
- * (one token input, one token output, one fuel input, one change output).
- */
-function roundFeeShare(minPlayers: number, script: Script): bigint {
-    const dust = DEFAULT_DUST_SATS;
-    const tokenId = '00'.repeat(32);
-    const tokenInputs = [];
-    const tokenOutputs = [];
-    const fuelInputs = [];
-    const xecOutputs = [];
-    for (let i = 0; i < minPlayers; i++) {
-        tokenInputs.push({
-            prevOut: { txid: '11'.repeat(32), outIdx: i },
-            sats: dust,
-            script,
-            tokenId,
-            atoms: 1n,
-        });
-        tokenOutputs.push({ script, atoms: 1n, sats: dust });
-        fuelInputs.push({
-            prevOut: { txid: '22'.repeat(32), outIdx: i },
-            sats: dust,
-            script,
-            atoms: 0n,
-        });
-        xecOutputs.push({ script, sats: dust });
-    }
-    const { feeSats } = estimateAlpSendFeeSats({
-        tokenId,
-        tokenInputs,
-        tokenOutputs,
-        fuelInputs,
-        xecOutputs,
-    });
-    const players = BigInt(minPlayers);
-    return (feeSats + players - 1n) / players;
-}
-
 function fail(message: string): never {
     throw new ParticipantConfigError(message);
 }
@@ -423,28 +352,11 @@ function parsePort(raw: string | undefined, defaultPort: number): number {
     return n;
 }
 
-function parseMinPlayers(raw: string | undefined): number {
-    if (raw === undefined || raw.trim() === '') {
-        return DEFAULT_MIN_PLAYERS;
-    }
-    const n = parseUint('MIN_PLAYERS', raw.trim(), fail);
-    if (n < 2 || n > ALP_MAX_OUTPUTS) {
-        throw new ParticipantConfigError(
-            `MIN_PLAYERS must be an integer from 2 to ${ALP_MAX_OUTPUTS}, got ${raw}`,
-        );
-    }
-    return n;
-}
-
 function parseAtomTier(raw: string | undefined): bigint {
     if (raw === undefined || raw.trim() === '') {
-        return 0n;
-    }
-    const trimmed = raw.trim();
-    if (!/^\d+$/.test(trimmed)) {
         throw new ParticipantConfigError(
-            `ATOM_TIER must be a non-negative integer, got ${raw}`,
+            `ATOM_TIER is required\n\n${PARTICIPANT_ENV_USAGE}`,
         );
     }
-    return BigInt(trimmed);
+    return parseTierAtoms('ATOM_TIER', raw.trim(), fail);
 }

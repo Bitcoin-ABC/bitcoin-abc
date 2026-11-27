@@ -39,8 +39,9 @@ online.
 ## One round
 
 One round of `N` participants leaves `N` possible sources for each fused
-output. Two conditions apply. Output amounts do not identify an owner.
-Outputs pay fresh addresses.
+output. Two conditions apply. Output amounts do not identify an owner:
+every fused output in a pool holds the same `atomTier` atoms, and the
+round fails otherwise. Outputs pay fresh addresses.
 
 A spend that joins a fused output to an unfused output keeps the history of
 the unfused output.

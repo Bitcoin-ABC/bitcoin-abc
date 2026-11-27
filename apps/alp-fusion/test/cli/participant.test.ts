@@ -20,8 +20,10 @@ import {
 } from '../../src/cli/participant.js';
 import { initProto } from '../../src/protocol/messages.js';
 import {
+    ALP_MAX_ATOMS,
     DEFAULT_CONTROL_PORT,
     DEFAULT_MIN_PLAYERS,
+    MAX_PLAYERS,
 } from '../../src/protocol/constants.js';
 import type { WireTokenInput } from '../../src/protocol/components.js';
 import { contributionToComponents } from '../../src/protocol/components.js';
@@ -56,6 +58,7 @@ function baseEnv(): NodeJS.Dict<string> {
         MNEMONIC,
         CHRONIK_URLS: 'https://chronik.example',
         TOKEN_ID,
+        ATOM_TIER: '25',
     };
 }
 
@@ -66,6 +69,17 @@ function keyAt(tag: number) {
     const pubkey = ecc.derivePubkey(sk);
     const script = Script.p2pkh(shaRmd160(pubkey));
     return { sk, pubkey, script };
+}
+
+/** Fresh output scripts for player `tag`, unlike any input script */
+function outputsFor(tag: number) {
+    const at = (kind: number) =>
+        Script.p2pkh(new Uint8Array(20).fill(kind).fill(tag, 0, 1));
+    return {
+        tokenOutputScript: at(0xa1),
+        tokenChangeScript: at(0xa2),
+        changeScript: at(0xa3),
+    };
 }
 
 function coinsFor(tag: number, fuelSats: bigint): LoadedCoins {
@@ -112,6 +126,23 @@ describe('parseParticipantEnv', () => {
                 }),
             'TOKEN_ID must be 64 hex characters',
         );
+        const { ATOM_TIER: _omit, ...noTier } = baseEnv();
+        expectConfigError(
+            () => parseParticipantEnv(noTier),
+            'ATOM_TIER is required',
+        );
+        for (const bad of ['0', 'abc', (ALP_MAX_ATOMS + 1n).toString()]) {
+            expectConfigError(
+                () => parseParticipantEnv({ ...baseEnv(), ATOM_TIER: bad }),
+                `ATOM_TIER must be an integer from 1 to ${ALP_MAX_ATOMS}`,
+            );
+        }
+        expect(
+            parseParticipantEnv({
+                ...baseEnv(),
+                ATOM_TIER: ALP_MAX_ATOMS.toString(),
+            }).atomTier,
+        ).to.equal(ALP_MAX_ATOMS);
     });
 
     it('fills host, port, tier, and minPlayers', () => {
@@ -119,7 +150,7 @@ describe('parseParticipantEnv', () => {
             mnemonic: MNEMONIC,
             chronikUrls: ['https://chronik.example'],
             tokenId: TOKEN_ID,
-            atomTier: 0n,
+            atomTier: 25n,
             coordinatorHost: '127.0.0.1',
             controlPort: DEFAULT_CONTROL_PORT,
             minPlayers: DEFAULT_MIN_PLAYERS,
@@ -168,10 +199,18 @@ describe('parseParticipantEnv', () => {
                 }),
             'single spaces',
         );
-        expectConfigError(
-            () => parseParticipantEnv({ ...baseEnv(), MIN_PLAYERS: '30' }),
-            'MIN_PLAYERS must be an integer from 2 to 29',
-        );
+        for (const bad of ['1', String(MAX_PLAYERS + 1)]) {
+            expectConfigError(
+                () => parseParticipantEnv({ ...baseEnv(), MIN_PLAYERS: bad }),
+                `MIN_PLAYERS must be an integer from 2 to ${MAX_PLAYERS}`,
+            );
+        }
+        expect(
+            parseParticipantEnv({
+                ...baseEnv(),
+                MIN_PLAYERS: String(MAX_PLAYERS),
+            }).minPlayers,
+        ).to.equal(MAX_PLAYERS);
     });
 
     it('strips a leading -- so pnpm can forward --once', () => {
@@ -194,40 +233,61 @@ describe('buildParticipantContribution', () => {
     });
 
     it('returns idle when fuel cannot cover dust change plus the fee share', () => {
-        const built = buildParticipantContribution(coinsFor(1, 1n), 2);
+        const built = buildParticipantContribution(
+            coinsFor(1, 1n),
+            25n,
+            2,
+            outputsFor(1),
+        );
         expect(built.tokenInputs).to.have.length(0);
     });
 
-    it('assembles an equal-share round for 2 and 8 players', () => {
+    it('returns idle when no coin holds the tier', () => {
+        const built = buildParticipantContribution(
+            coinsFor(1, 80_000n),
+            51n,
+            2,
+            outputsFor(1),
+        );
+        expect(built.tokenInputs).to.have.length(0);
+    });
+
+    it('assembles tier rounds of 2 and 8 with mixed token change', () => {
         for (const players of [2, 8]) {
             const contribs = [];
             for (let tag = 1; tag <= players; tag++) {
+                // Odd players hold exactly the tier (no token change);
+                // even players hold 50 atoms and keep 25 as change.
+                const tier = 25n;
+                const coins = coinsFor(tag, 80_000n + BigInt(tag));
+                if (tag % 2 === 1) {
+                    coins.tokenInputs[0] = {
+                        ...coins.tokenInputs[0],
+                        atoms: tier,
+                    };
+                }
                 const built = buildParticipantContribution(
-                    coinsFor(tag, 80_000n + BigInt(tag)),
+                    coins,
+                    tier,
                     players,
+                    outputsFor(tag),
                 );
                 expect(built.tokenInputs).to.have.length(1);
-                expect(built.xecOutputs).to.have.length(1);
+                expect(built.tokenOutputs[0].atoms).to.equal(tier);
+                expect(built.tokenOutputs).to.have.length(
+                    tag % 2 === 1 ? 1 : 2,
+                );
                 contribs.push(built);
             }
             const blobs = contribs.flatMap(contrib =>
                 contributionToComponents(contrib),
             );
+            // assembleFromComponents enforces the fee (no underpay, surplus
+            // below pad + 1 per player)
             const { assembled } = assembleFromComponents(TOKEN_ID, blobs);
-            expect(assembled.outputAtoms).to.equal(BigInt(players) * 50n);
             expect(
-                assembled.inputSats - assembled.outputSats >= assembled.feeSats,
-            ).to.equal(true);
-            const back = contribs[0].xecOutputs![0];
-            expect(
-                assembled.tx.outputs.some(
-                    out =>
-                        out.sats === back.sats &&
-                        Buffer.from(out.script.bytecode).equals(
-                            Buffer.from(back.script.bytecode),
-                        ),
-                ),
-            ).to.equal(true);
+                assembled.sendAtomsArray.filter(a => a === 25n).length,
+            ).to.equal(players + Math.floor(players / 2));
         }
     });
 });
@@ -289,15 +349,18 @@ describe('startParticipant once', () => {
                         ...contribution.tokenOutputs,
                         ...(contribution.xecOutputs ?? []),
                     ].map(o => o.script.toHex());
-                    // change/0 is used, so outputs go to change/1 and /2
-                    expect(outScripts).to.deep.equal([
-                        Script.p2pkh(
-                            Buffer.from(hdPkh(true, 1), 'hex'),
-                        ).toHex(),
-                        Script.p2pkh(
-                            Buffer.from(hdPkh(true, 2), 'hex'),
-                        ).toHex(),
-                    ]);
+                    // change/0 is used, so the fused output (25 of 40 atoms), the
+                    // token change (15) and XEC change go to change/1..3
+                    expect(
+                        contribution.tokenOutputs.map(o => o.atoms),
+                    ).to.deep.equal([25n, 15n]);
+                    expect(outScripts).to.deep.equal(
+                        [1, 2, 3].map(i =>
+                            Script.p2pkh(
+                                Buffer.from(hdPkh(true, i), 'hex'),
+                            ).toHex(),
+                        ),
+                    );
                     for (const pkh of inputScripts) {
                         expect(
                             outScripts.includes(
@@ -355,7 +418,7 @@ describe('startParticipant once', () => {
                     expect(args.contribution.tokenInputs[0].atoms).to.equal(
                         40n,
                     );
-                    expect(args.atomTier).to.equal(0n);
+                    expect(args.atomTier).to.equal(25n);
                     return {
                         rawTx: new Uint8Array([1]),
                         txid: 'cc'.repeat(32),

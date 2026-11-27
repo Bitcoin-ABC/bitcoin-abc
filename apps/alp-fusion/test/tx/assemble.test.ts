@@ -247,20 +247,21 @@ describe('assembleAlpSend', () => {
         ).to.throw(/atom inflation/);
     });
 
-    it('accepts a surplus below one sat per token input', () => {
+    it('accepts a surplus below pad + 1 sats per token input', () => {
         const params = baseParams();
         const fuel = params.fuelInputs![0];
+        // 2 token inputs × (FEE_SHARE_PAD_SATS 2 + 1) = 6
         const over = assembleAlpSend({
             ...params,
-            fuelInputs: [{ ...fuel, sats: fuel.sats + 1n }],
+            fuelInputs: [{ ...fuel, sats: fuel.sats + 5n }],
         });
-        expect(over.inputSats - over.outputSats).to.equal(over.feeSats + 1n);
+        expect(over.inputSats - over.outputSats).to.equal(over.feeSats + 5n);
         expect(() =>
             validateAlpSendAssembly({
                 ...params,
-                fuelInputs: [{ ...fuel, sats: fuel.sats + 2n }],
+                fuelInputs: [{ ...fuel, sats: fuel.sats + 6n }],
             }),
-        ).to.throw(/surplus must be < 2/);
+        ).to.throw(/surplus must be < 6/);
     });
 
     it('rejects fee mismatch and dust outs', () => {

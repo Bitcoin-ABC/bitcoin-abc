@@ -60,12 +60,28 @@ export const NUM_COMPONENTS = 23;
  */
 export const ALP_MAX_OUTPUTS = 29;
 
+/** ALP amounts are 48-bit, so no output or tier can exceed this. */
+export const ALP_MAX_ATOMS = 2n ** 48n - 1n;
+
 /**
  * Default players per round (Electrum CashFusion `Params.min_clients = 8`).
  * Two-player rounds leak the counterparty’s inputs/outputs to each participant;
  * keep `2` only as an explicit test / debug override on `PoolMatcher`.
  */
 export const DEFAULT_MIN_PLAYERS = 8;
+
+/**
+ * Most players a round can hold. Each adds up to two token outputs (tier
+ * output and token change), and an ALP SEND has at most `ALP_MAX_OUTPUTS`.
+ */
+export const MAX_PLAYERS = Math.floor(ALP_MAX_OUTPUTS / 2);
+
+/**
+ * Sats each player adds on top of its fee share. Shares are computed per
+ * player from that player's own shape, so the merged tx can differ from the
+ * sum by a byte or two (varint and push-size boundaries); the pad covers it.
+ */
+export const FEE_SHARE_PAD_SATS = 2n;
 
 /**
  * Delays for the continuous fuse loop (Electrum-ABC-style daemon client).
