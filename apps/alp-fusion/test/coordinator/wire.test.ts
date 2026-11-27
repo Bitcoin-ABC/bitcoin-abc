@@ -1077,6 +1077,81 @@ describe('FusionCoordinator wire round', function () {
         }
     });
 
+    it('refuses control sessions past maxSessions until one closes', async () => {
+        const coord = new FusionCoordinator({
+            minPlayers: 2,
+            atomTiers: [50n],
+            recvTimeoutMs: 3_000,
+            maxSessions: 2,
+        });
+        await coord.start('127.0.0.1');
+        const types = await getTypes();
+        const hello = async (conn: FusionConnection) => {
+            await conn.sendMessage(
+                encodeMessage(types.ClientMessage, 'clienthello', {
+                    version: PROTOCOL_VERSION,
+                }),
+            );
+            return recvSkipStatus(conn, types, 3_000);
+        };
+        const a = await connect('127.0.0.1', coord.controlPort);
+        const b = await connect('127.0.0.1', coord.controlPort);
+        try {
+            expect((await hello(a)).field).to.equal('serverhello');
+            expect((await hello(b)).field).to.equal('serverhello');
+            expect(coord.sessionCount).to.equal(2);
+
+            const c = await connect('127.0.0.1', coord.controlPort);
+            const full = decodeMessage(
+                types.ServerMessage,
+                await c.recvMessage(3_000),
+            );
+            expect(full.field).to.equal('error');
+            expect(full.payload.message).to.equal(
+                'coordinator is full, try again later',
+            );
+            await c.whenClosed();
+
+            a.close();
+            for (let i = 0; i < 50 && coord.sessionCount > 1; i++) {
+                await new Promise(resolve => setTimeout(resolve, 20));
+            }
+            const d = await connect('127.0.0.1', coord.controlPort);
+            try {
+                expect((await hello(d)).field).to.equal('serverhello');
+            } finally {
+                d.close();
+            }
+        } finally {
+            a.close();
+            b.close();
+            await coord.close();
+        }
+    });
+
+    it('drops covert sockets past maxCovertConnections', async () => {
+        const coord = new FusionCoordinator({
+            minPlayers: 2,
+            atomTiers: [50n],
+            recvTimeoutMs: 3_000,
+            maxCovertConnections: 1,
+        });
+        await coord.start('127.0.0.1');
+        const first = await connect('127.0.0.1', coord.covertPort);
+        try {
+            for (let i = 0; i < 50 && coord.covertConnectionCount < 1; i++) {
+                await new Promise(resolve => setTimeout(resolve, 20));
+            }
+            expect(coord.covertConnectionCount).to.equal(1);
+            const second = await connect('127.0.0.1', coord.covertPort);
+            await second.whenClosed();
+            expect(coord.covertConnectionCount).to.equal(1);
+        } finally {
+            first.close();
+            await coord.close();
+        }
+    });
+
     it('rejects a mismatched ClientHello version', async () => {
         const coord = new FusionCoordinator({
             minPlayers: 2,

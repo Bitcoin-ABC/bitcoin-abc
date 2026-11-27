@@ -90,6 +90,24 @@ describe('parseCoordinatorEnv', () => {
         });
     });
 
+    it('parses MAX_SESSIONS and MAX_COVERT_CONNECTIONS', () => {
+        const parsed = parseCoordinatorEnv({
+            CHRONIK_URLS: CHRONIK,
+            MAX_SESSIONS: '40',
+            MAX_COVERT_CONNECTIONS: '900',
+        });
+        expect(parsed.maxSessions).to.equal(40);
+        expect(parsed.maxCovertConnections).to.equal(900);
+        expectConfigError(
+            () =>
+                parseCoordinatorEnv({
+                    CHRONIK_URLS: CHRONIK,
+                    MAX_SESSIONS: '0',
+                }),
+            'MAX_SESSIONS must be a positive integer',
+        );
+    });
+
     it('rejects a zero, non-numeric or over-48-bit ATOM_TIERS entry', () => {
         for (const bad of ['0', '10,abc', (ALP_MAX_ATOMS + 1n).toString()]) {
             expectConfigError(

@@ -34,6 +34,11 @@ Optional:
   MIN_PLAYERS           Players to start a round (default ${DEFAULT_MIN_PLAYERS})
   ATOM_TIERS            Comma-separated pool tiers offered (atoms per fused
                         output). Unset accepts any tier > 0.
+  MAX_SESSIONS          Live control sessions before new ones are refused
+                        (default 256).
+  MAX_COVERT_CONNECTIONS
+                        Live covert sockets before new ones are dropped
+                        (default 4 x 23 components x MIN_PLAYERS).
   TLS_CERT              PEM cert path for TCP control and covert.
                         Requires TLS_KEY. Unset keeps those listeners plain.
   TLS_KEY               PEM key path. Requires TLS_CERT.
@@ -65,6 +70,10 @@ export interface CoordinatorConfig {
     minPlayers: number;
     /** Tiers advertised in ServerHello and accepted on JoinPools. Empty: any > 0. */
     atomTiers: bigint[];
+    /** Session cap; unset uses the coordinator default. */
+    maxSessions?: number;
+    /** Covert socket cap; unset uses the coordinator default. */
+    maxCovertConnections?: number;
     /**
      * WebSocket gateway port. Unset keeps the process TCP-only.
      * `wssCert` and `wssKey` are PEM paths; both or neither.
@@ -184,6 +193,12 @@ export function parseCoordinatorEnv(
         ),
         minPlayers: parseMinPlayers(env.MIN_PLAYERS, fail),
         atomTiers: parseAtomTiers(env.ATOM_TIERS),
+        ...optionalCap('maxSessions', 'MAX_SESSIONS', env.MAX_SESSIONS),
+        ...optionalCap(
+            'maxCovertConnections',
+            'MAX_COVERT_CONNECTIONS',
+            env.MAX_COVERT_CONNECTIONS,
+        ),
         ...parseTcpTls(env),
         ...parseWss(env),
     };
@@ -266,6 +281,23 @@ function parsePort(
         throw new CoordinatorConfigError(`${name} must be 0-65535, got ${raw}`);
     }
     return n;
+}
+
+function optionalCap<K extends 'maxSessions' | 'maxCovertConnections'>(
+    key: K,
+    name: string,
+    raw: string | undefined,
+): Partial<Record<K, number>> {
+    if (raw === undefined || raw.trim() === '') {
+        return {};
+    }
+    const n = parseUint(name, raw.trim(), fail);
+    if (n < 1) {
+        throw new CoordinatorConfigError(
+            `${name} must be a positive integer, got ${raw}`,
+        );
+    }
+    return { [key]: n } as Partial<Record<K, number>>;
 }
 
 function parseAtomTiers(raw: string | undefined): bigint[] {

@@ -150,6 +150,11 @@ fuses ALP without burning tokens.
   running.
   Blame that does not trust the coordinator (CashFusion-style proofs
   encrypted to other players) is still open.
+- **26. Session DoS cap** — `MAX_SESSIONS` (default 256) caps live
+  control sessions across TCP and WebSocket; a new one gets an error and
+  is closed before ClientHello. `MAX_COVERT_CONNECTIONS` (default
+  4 × components × `MIN_PLAYERS`) caps live covert sockets. Unmatched
+  covert blobs were already capped (`maxEarlyCovert`).
 - **27. Equal-amount tiers** — `atomTier` is the exact atom amount of every
   fused output in a pool; leftover atoms go to token change. Before this,
   each fused output carried its input's atoms, so outputs matched inputs by
@@ -168,7 +173,7 @@ common amount. The token supply stays auditable.
 Each item is one Differential. **15 and 18–19** are the lab bar: one
 opted-in Cashtab Android user completes a round against a staging
 coordinator.
-**20–26 and 28–30** are public launch. Cashtab HD work is a parallel track
+**20, 22, 23 and 28–31** are the open public-launch items. Cashtab HD work is a parallel track
 ([cashtab/ROADMAP.md](../../cashtab/ROADMAP.md) P0) and blocks 19.
 
 **No coordinator is deployed.** `pnpm start:coordinator` and
@@ -188,8 +193,6 @@ starts `FusionCoordinator` on `127.0.0.1`. There is no hostname to ping.
   for target `(tokenId, atomTier)`. Cashtab one-shots cannot fill pools.
 - **23. Public coordinator** — TLS + WSS, `minPlayers >= 8`, Chronik
   broadcast, URL in Cashtab config. Replaces staging defaults.
-- **26. Session DoS cap** — reject a new control session past a live
-  session limit. Unmatched covert blobs are already capped.
 - **28. Deploy kit** — Dockerfile, systemd unit, Caddyfile, onion service,
   and daemon setup for a staging coordinator (15).
 - **29. Trustless blame** — blame without opening salts to the coordinator
@@ -203,6 +206,11 @@ starts `FusionCoordinator` on `127.0.0.1`. There is no hostname to ping.
   coordinator links control and covert connections by IP. Node daemons
   have the SOCKS5 hook today; Cashtab needs embedded Tor
   ([cashtab/ROADMAP.md](../../cashtab/ROADMAP.md)).
+- **31. Evict when full** — the caps (26) limit how many slots exist, not
+  how long a peer holds them, so a few peers can keep every slot busy. When
+  full, evict a random session that is not in the active round, or a random
+  covert socket that has not delivered anything this round, instead of
+  refusing the newcomer.
 
 Android background sessions (count/duration) follow the first Cashtab
 round. See [cashtab/ROADMAP.md](../../cashtab/ROADMAP.md) P4.

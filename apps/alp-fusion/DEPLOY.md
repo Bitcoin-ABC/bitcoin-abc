@@ -26,7 +26,7 @@ This document is the ops target for that model.
 | TCP TLS on control and covert (`TLS_CERT` / `TLS_KEY`)         | Landed — `start()` uses `listen({ ssl: true })`          |
 | Public or staging coordinator                                  | **None deployed**                                        |
 | Blame / restart                                                | Landed — opt-in salt opening drops a missing player      |
-| Session DoS cap                                                | Not yet — punchlist 26                                   |
+| Session DoS cap                                                | Landed — `MAX_SESSIONS`, `MAX_COVERT_CONNECTIONS`        |
 
 Unit verification:
 

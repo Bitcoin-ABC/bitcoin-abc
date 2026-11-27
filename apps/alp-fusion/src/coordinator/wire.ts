@@ -97,6 +97,18 @@ export interface FusionCoordinatorOptions {
      */
     maxEarlyCovert?: number;
     /**
+     * Live control sessions (waiting in pools or in a round), across TCP
+     * and WebSocket. A new session past the cap gets an error and is
+     * closed before ClientHello. Default {@link DEFAULT_MAX_SESSIONS}.
+     */
+    maxSessions?: number;
+    /**
+     * Live covert sockets, across TCP and WebSocket. A new socket past the
+     * cap is closed at once. Default: `4 * numComponents * minPlayers`
+     * (each player opens one per component, plus spares).
+     */
+    maxCovertConnections?: number;
+    /**
      * Chronik (or MockChronikClient) used to check input atoms before
      * anyone signs, then to broadcast. `tx()` is required; a broadcaster
      * without it is rejected. Any broadcast error fails the round and
@@ -666,6 +678,9 @@ export class FusionCoordinator {
     private readonly maxEarlyCovert: number;
     private types: ProtoTypes | null = null;
     private sessions = new Map<PlayerId, Session>();
+    private readonly maxSessions: number;
+    private readonly maxCovertConnections: number;
+    private covertConnections = 0;
     private activeRound: ActiveRound | null = null;
     private earlyCovert = new Map<string, Buffer>();
     private signedBroadcast = new WeakMap<ActiveRound, Promise<RoundResult>>();
@@ -696,6 +711,17 @@ export class FusionCoordinator {
             throw new Error('maxEarlyCovert must be a positive integer');
         }
         this.maxEarlyCovert = earlyCap;
+        this.maxSessions = positiveCap(
+            'maxSessions',
+            opts.maxSessions ?? DEFAULT_MAX_SESSIONS,
+        );
+        this.maxCovertConnections = positiveCap(
+            'maxCovertConnections',
+            opts.maxCovertConnections ??
+                4 *
+                    (opts.numComponents ?? NUM_COMPONENTS) *
+                    (opts.minPlayers ?? DEFAULT_MIN_PLAYERS),
+        );
     }
 
     get controlPort(): number {
@@ -754,13 +780,7 @@ export class FusionCoordinator {
             this.covert = await listen(
                 host,
                 covertPort,
-                conn => {
-                    void serveCovertPeer(conn, (field, payload) =>
-                        this.onCovert(field, payload),
-                    ).catch(() => {
-                        conn.close();
-                    });
-                },
+                conn => this.acceptCovert(conn),
                 tcpListen,
             );
         } catch (err) {
@@ -786,13 +806,7 @@ export class FusionCoordinator {
                                 conn.close();
                             });
                         },
-                        covert: conn => {
-                            void serveCovertPeer(conn, (field, payload) =>
-                                this.onCovert(field, payload),
-                            ).catch(() => {
-                                conn.close();
-                            });
-                        },
+                        covert: conn => this.acceptCovert(conn),
                     },
                     tls,
                 );
@@ -924,8 +938,51 @@ export class FusionCoordinator {
         return session.sendChain;
     }
 
+    /** Live covert sockets, for tests and monitoring. */
+    get covertConnectionCount(): number {
+        return this.covertConnections;
+    }
+
+    /** Serve one covert socket, or drop it when the cap is reached. */
+    private acceptCovert(conn: FusionConnection): void {
+        if (this.covertConnections >= this.maxCovertConnections) {
+            conn.close();
+            return;
+        }
+        this.covertConnections += 1;
+        void serveCovertPeer(conn, (field, payload) =>
+            this.onCovert(field, payload),
+        )
+            .catch(() => {
+                conn.close();
+            })
+            .finally(() => {
+                this.covertConnections -= 1;
+            });
+    }
+
     private async handleSession(conn: FusionConnection): Promise<void> {
         const types = this.requireTypes();
+        if (this.sessions.size >= this.maxSessions) {
+            // Bounded: a peer that never reads cannot hold this open
+            const budget = delay(1_000);
+            try {
+                await Promise.race([
+                    conn.sendMessage(
+                        encodeMessage(types.ServerMessage, 'error', {
+                            message: 'coordinator is full, try again later',
+                        }),
+                    ),
+                    budget.promise,
+                ]);
+            } catch {
+                // Closing anyway
+            } finally {
+                budget.clear();
+                conn.close();
+            }
+            return;
+        }
         const playerId = randomBytes(8).toString('hex');
         let resolveRound: (round: ActiveRound) => void = () => undefined;
         const roundAssigned = new Promise<ActiveRound>(resolve => {
@@ -1640,6 +1697,16 @@ function fusionChain(
         return chronik as FusionChain;
     }
     return undefined;
+}
+
+/** Default {@link FusionCoordinatorOptions.maxSessions}. */
+export const DEFAULT_MAX_SESSIONS = 256;
+
+function positiveCap(name: string, value: number): number {
+    if (!Number.isSafeInteger(value) || value < 1) {
+        throw new Error(`${name} must be a positive integer`);
+    }
+    return value;
 }
 
 function rearmSession(session: Session): void {

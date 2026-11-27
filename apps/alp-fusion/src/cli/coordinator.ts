@@ -71,6 +71,12 @@ export async function startCoordinator(
         covertDomain: config.covertDomain,
         minPlayers: config.minPlayers,
         atomTiers: config.atomTiers,
+        ...(config.maxSessions === undefined
+            ? {}
+            : { maxSessions: config.maxSessions }),
+        ...(config.maxCovertConnections === undefined
+            ? {}
+            : { maxCovertConnections: config.maxCovertConnections }),
         chronik,
         ...(config.wssPort === undefined
             ? {}
