@@ -96,7 +96,10 @@ import AvalancheFinalized from 'components/Common/AvalancheFinalized';
 import CashtabState from 'config/CashtabState';
 import { previewAddress, previewTokenId, previewSolAddr } from 'helpers';
 import { CopyIconButton, IconButton } from 'components/Common/Buttons';
-import { FIRMA_REDEEM_ADDRESS } from 'constants/tokens';
+import { Script } from 'ecash-lib';
+import { FIRMA_REDEEM_ADDRESS, XECX_PAYOUT_ADDRESS } from 'constants/tokens';
+
+const XECX_PAYOUT_SCRIPT = Script.fromAddress(XECX_PAYOUT_ADDRESS).toHex();
 import { Alert } from 'components/Common/Atoms';
 import { UpdateCashtabState } from 'wallet/useWallet';
 import { shouldFilterAirdropMsg } from 'components/Home/hideAirdropBelowMin';
@@ -1238,6 +1241,18 @@ const Tx: React.FC<TxProps> = ({
             typeof knownRecipient === 'undefined' &&
             typeof recipients[0] !== 'undefined');
 
+    // XEC received in an XECX payout tx is this wallet's staking reward. Any
+    // tx can carry an XECX EMPP, so also require the payout wallet to fund it;
+    // otherwise it renders as a plain receive, with its sender.
+    const isXecxStakingReward =
+        xecTxType === 'Received' &&
+        tx.inputs.some(input => input.outputScript === XECX_PAYOUT_SCRIPT) &&
+        appActions.some(
+            appAction =>
+                appAction.lokadId === opReturn.appPrefixesHex.xecx &&
+                appAction.isValid,
+        );
+
     // AgoraCancels can get the satoshisSent === 0 condition
     const isSelfSendTx =
         (typeof recipients[0] === 'undefined' && xecTxType !== 'Received') ||
@@ -1305,9 +1320,13 @@ const Tx: React.FC<TxProps> = ({
                             <TxDescCol>
                                 <TxDesc>
                                     <TxDescSendRcvMsg>
-                                        {!isSelfSendTx ? xecTxType : 'Sent'}
-                                        {typeof replyAddress === 'string' &&
-                                        !isSelfSendTx ? (
+                                        {isXecxStakingReward
+                                            ? 'Staking reward'
+                                            : !isSelfSendTx
+                                              ? xecTxType
+                                              : 'Sent'}
+                                        {isXecxStakingReward ? null : typeof replyAddress ===
+                                              'string' && !isSelfSendTx ? (
                                             <>
                                                 {' from'}
 

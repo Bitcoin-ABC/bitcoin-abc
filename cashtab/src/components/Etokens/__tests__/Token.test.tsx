@@ -1088,7 +1088,7 @@ describe('<Token />', () => {
         ).not.toBeInTheDocument();
     });
 
-    it('XECX token page shows APY from stakedXec.com', async () => {
+    it('XECX token page shows a staking hero with APY from stakedXec.com', async () => {
         mockedChronik.setToken(tokenMockXecx.tokenId, tokenMockXecx.tokenInfo);
         mockedChronik.setTx(tokenMockXecx.tokenId, tokenMockXecx.tx);
         mockedChronik.setUtxosByTokenId(tokenMockXecx.tokenId, []);
@@ -1110,8 +1110,25 @@ describe('<Token />', () => {
         ).toBeInTheDocument();
 
         await waitFor(() => {
-            expect(screen.getByTitle('Token Stats')).toHaveTextContent('4.01%');
+            expect(screen.getByTitle('Staking APY')).toHaveTextContent(
+                'Earn 4.01% APY on your XEC',
+            );
         });
-        expect(screen.getByTitle('Token Stats')).toHaveTextContent('APY');
+        expect(screen.getByTitle('Staking APY')).toHaveTextContent(
+            'Unstake 1:1 to XEC anytime',
+        );
+
+        // XECX actions are labeled as staking
+        expect(
+            await screen.findByRole('button', { name: '+ Stake' }),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: '− Unstake' }),
+        ).toBeInTheDocument();
+
+        // A prospective staker is not told they do not hold the token
+        expect(
+            screen.queryByText('You do not hold this token.'),
+        ).not.toBeInTheDocument();
     });
 });

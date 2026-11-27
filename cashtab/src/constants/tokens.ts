@@ -21,6 +21,15 @@ interface TokenConst {
 export const XECX_SWEEPER_ADDRESS =
     'ecash:qqrjf6n3gvavhw3f35zd0p96m3heujujcs4458vcwf';
 
+/**
+ * Wallet that sends the daily XECX staking payouts (XEC to XECX holders, in
+ * a tx tagged with an XECX EMPP). Anyone can tag a tx with that EMPP, so
+ * Cashtab only labels received XEC as a staking reward when this address
+ * funded the tx.
+ */
+export const XECX_PAYOUT_ADDRESS =
+    'ecash:qqfzls0nhjf7ukgpsmtlly2s2dueq54c5ulydy0h79';
+
 export const FIRMA_REDEEM_ADDRESS =
     'ecash:qr8hdk8rxjc5nj6f450eth3nnslxa8k4gysrtyfxc5';
 

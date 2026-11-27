@@ -171,6 +171,7 @@ import {
 } from 'constants/tokens';
 import UncontrolledLink from 'components/Common/UncontrolledLink';
 import { showInstantRedeemToast } from 'components/Etokens/RedeemToast';
+import StakeHero from 'components/Stake/StakeHero';
 import {
     createPendingRedeem,
     isHotWalletCoveredRedeem,
@@ -3306,7 +3307,7 @@ const Token: React.FC = () => {
                         switches.showRedeemXecx &&
                         previewedAgoraPartial !== null && (
                             <Modal
-                                title={`Redeem ${decimalizedTokenQtyToLocaleFormat(
+                                title={`Unstake ${decimalizedTokenQtyToLocaleFormat(
                                     decimalizeTokenAmount(
                                         previewedAgoraPartial
                                             .offeredAtoms()
@@ -3334,70 +3335,20 @@ const Token: React.FC = () => {
                                             userLocale,
                                         ),
                                     ).toFixed(2) && (
-                                    <AgoraPreviewTable>
-                                        <AgoraPreviewRow>
-                                            <AgoraPreviewLabel>
-                                                Requested qty:{' '}
-                                            </AgoraPreviewLabel>
-                                            <AgoraPreviewCol>
-                                                {Number(
-                                                    normalizeDecimalInput(
-                                                        agoraPartialTokenQty,
-                                                        userLocale,
-                                                    ),
-                                                ).toLocaleString(userLocale, {
-                                                    minimumFractionDigits: 2,
-                                                    maximumFractionDigits: 2,
-                                                })}{' '}
-                                                XECX
-                                            </AgoraPreviewCol>
-                                        </AgoraPreviewRow>
-                                        <AgoraPreviewRow>
-                                            <AgoraPreviewLabel>
-                                                Actual qty:{' '}
-                                            </AgoraPreviewLabel>
-                                            <AgoraPreviewCol>
-                                                {decimalizedTokenQtyToLocaleFormat(
-                                                    decimalizeTokenAmount(
-                                                        previewedAgoraPartial
-                                                            .offeredAtoms()
-                                                            .toString(),
-                                                        decimals as SlpDecimals,
-                                                    ),
-                                                    userLocale,
-                                                )}{' '}
-                                                XECX
-                                            </AgoraPreviewCol>
-                                        </AgoraPreviewRow>
-                                        <AgoraPreviewRow>
-                                            <AgoraPreviewLabel>
-                                                Delta:{' '}
-                                            </AgoraPreviewLabel>
-                                            <AgoraPreviewCol>
-                                                {(
-                                                    Number(
-                                                        normalizeDecimalInput(
-                                                            agoraPartialTokenQty,
-                                                            userLocale,
-                                                        ),
-                                                    ) -
-                                                    Number(
-                                                        decimalizeTokenAmount(
-                                                            previewedAgoraPartial
-                                                                .offeredAtoms()
-                                                                .toString(),
-                                                            decimals as SlpDecimals,
-                                                        ),
-                                                    )
-                                                ).toFixed(2)}
-                                            </AgoraPreviewCol>
-                                        </AgoraPreviewRow>
-                                        <Info>
-                                            Note: Actual qty does not exactly
-                                            match requested qty due to agora
-                                            encoding.
-                                        </Info>
-                                    </AgoraPreviewTable>
+                                    <Info>
+                                        Rounded from{' '}
+                                        {Number(
+                                            normalizeDecimalInput(
+                                                agoraPartialTokenQty,
+                                                userLocale,
+                                            ),
+                                        ).toLocaleString(userLocale, {
+                                            minimumFractionDigits: 2,
+                                            maximumFractionDigits: 2,
+                                        })}{' '}
+                                        XECX to the nearest amount Agora can
+                                        list.
+                                    </Info>
                                 )}
 
                                 <AgoraPreviewTable>
@@ -3438,8 +3389,8 @@ const Token: React.FC = () => {
                                                     ),
                                                     userLocale,
                                                 )}{' '}
-                                                XEC. Execution may take up to 24
-                                                hours.
+                                                XEC. Your XEC may take up to 24
+                                                hours to arrive.
                                             </Alert>
                                         )}
                                 </AgoraPreviewTable>
@@ -3735,6 +3686,9 @@ const Token: React.FC = () => {
                         </>
                     )}
 
+                    {tokenId === appConfig.vipTokens.xecx.tokenId && (
+                        <StakeHero xecxApy={xecxApy} userLocale={userLocale} />
+                    )}
                     <TokenStatsTable title="Token Stats">
                         <TokenStatsCol>
                             <TokenIconExpandButton
@@ -3768,21 +3722,6 @@ const Token: React.FC = () => {
                                         ` ${tokenTicker}`}
                                 </div>
                             </TokenInfoRow>
-                            {tokenId === appConfig.vipTokens.xecx.tokenId &&
-                                typeof xecxApy === 'number' && (
-                                    <TokenInfoRow title="XECX APY">
-                                        <label>APY</label>
-                                        <div>
-                                            {`${xecxApy.toLocaleString(
-                                                userLocale,
-                                                {
-                                                    minimumFractionDigits: 2,
-                                                    maximumFractionDigits: 2,
-                                                },
-                                            )}%`}
-                                        </div>
-                                    </TokenInfoRow>
-                                )}
                             <TokenInfoRow
                                 expand
                                 role="button"
@@ -3989,7 +3928,11 @@ const Token: React.FC = () => {
                                                         pickAction('buy')
                                                     }
                                                 >
-                                                    + Buy
+                                                    {tokenId ===
+                                                    appConfig.vipTokens.xecx
+                                                        .tokenId
+                                                        ? '+ Stake'
+                                                        : '+ Buy'}
                                                 </TokenActionBtn>
                                                 <TokenActionBtn
                                                     $active={
@@ -4051,11 +3994,13 @@ const Token: React.FC = () => {
                                                     }}
                                                 >
                                                     {tokenId ===
-                                                        appConfig.vipTokens.xecx
-                                                            .tokenId ||
-                                                    tokenId === FIRMA.tokenId
-                                                        ? '− Redeem'
-                                                        : '− Sell'}
+                                                    appConfig.vipTokens.xecx
+                                                        .tokenId
+                                                        ? '− Unstake'
+                                                        : tokenId ===
+                                                            FIRMA.tokenId
+                                                          ? '− Redeem'
+                                                          : '− Sell'}
                                                 </TokenActionBtn>
                                             </>
                                         )}
@@ -4273,9 +4218,10 @@ const Token: React.FC = () => {
                         </>
                     )}
                     {apiError && <ApiError />}
-                    {typeof tokenBalance === 'undefined' && (
-                        <Info>You do not hold this token.</Info>
-                    )}
+                    {typeof tokenBalance === 'undefined' &&
+                        tokenId !== appConfig.vipTokens.xecx.tokenId && (
+                            <Info>You do not hold this token.</Info>
+                        )}
                     {isSupportedToken && activeTokenAction !== 'buy' && (
                         <SendTokenForm>
                             {tokenId === appConfig.vipTokens.xecx.tokenId && (
@@ -4555,7 +4501,7 @@ const Token: React.FC = () => {
                                                                 previewAgoraPartial
                                                             }
                                                         >
-                                                            Redeem XECX for XEC
+                                                            Unstake to XEC
                                                         </PrimaryButton>
                                                     ) : (
                                                         <PrimaryButton
@@ -4571,8 +4517,7 @@ const Token: React.FC = () => {
                                                                 previewAlpRedeem
                                                             }
                                                         >
-                                                            Redeem XECX for
-                                                            FIRMA
+                                                            Unstake to FIRMA
                                                         </PrimaryButton>
                                                     )}
                                                 </SendTokenFormRow>

@@ -2139,17 +2139,17 @@ describe('<Token /> available actions rendered', () => {
 
         // Token actions are available
         expect(
-            await screen.findByRole('button', { name: '+ Buy' }),
+            await screen.findByRole('button', { name: '+ Stake' }),
         ).toBeInTheDocument();
 
         // Click Redeem to show the redeem form
         await userEvent.click(
-            await screen.findByRole('button', { name: '− Redeem' }),
+            await screen.findByRole('button', { name: '− Unstake' }),
         );
 
         // The redeem button is disabled on load
         const redeemButton = await screen.findByRole('button', {
-            name: /Redeem XECX for XEC/,
+            name: /Unstake to XEC/,
         });
 
         await waitFor(() => expect(redeemButton).toBeDisabled());
@@ -2197,7 +2197,7 @@ describe('<Token /> available actions rendered', () => {
 
         // We see expected confirmation modal to list the Token
         expect(
-            await screen.findByText('Redeem 10,000.00 XECX?'),
+            await screen.findByText('Unstake 10,000.00 XECX?'),
         ).toBeInTheDocument();
         expect(screen.getByText('You receive:')).toBeInTheDocument();
         expect(screen.getByText('10,000.00 XEC')).toBeInTheDocument();
@@ -2207,14 +2207,14 @@ describe('<Token /> available actions rendered', () => {
 
         // The confirmation modal is gone
         expect(
-            screen.queryByText('Redeem 10,000.00 XECX?'),
+            screen.queryByText('Unstake 10,000.00 XECX?'),
         ).not.toBeInTheDocument();
 
         // We change our mind and list it
         await userEvent.click(redeemButton);
 
         expect(
-            await screen.findByText('Redeem 10,000.00 XECX?'),
+            await screen.findByText('Unstake 10,000.00 XECX?'),
         ).toBeInTheDocument();
         await userEvent.click(screen.getByText('OK'));
 
@@ -2276,17 +2276,17 @@ describe('<Token /> available actions rendered', () => {
 
         // Token actions are available
         expect(
-            await screen.findByRole('button', { name: '+ Buy' }),
+            await screen.findByRole('button', { name: '+ Stake' }),
         ).toBeInTheDocument();
 
         // Click Redeem to show the redeem form
         await userEvent.click(
-            await screen.findByRole('button', { name: '− Redeem' }),
+            await screen.findByRole('button', { name: '− Unstake' }),
         );
 
         // The redeem button is disabled on load
         const redeemButton = await screen.findByRole('button', {
-            name: /Redeem XECX for XEC/,
+            name: /Unstake to XEC/,
         });
 
         await waitFor(() => expect(redeemButton).toBeDisabled());
@@ -2312,7 +2312,7 @@ describe('<Token /> available actions rendered', () => {
 
         // We see expected confirmation modal to list the Token
         expect(
-            await screen.findByText('Redeem 10,000.00 XECX?'),
+            await screen.findByText('Unstake 10,000.00 XECX?'),
         ).toBeInTheDocument();
         expect(screen.getByText('You receive:')).toBeInTheDocument();
         expect(screen.getByText('10,000.00 XEC')).toBeInTheDocument();
@@ -2320,7 +2320,7 @@ describe('<Token /> available actions rendered', () => {
         // We see the hot wallet alert
         expect(
             screen.getByText(
-                '⚠️ XECX redemption larger than hot wallet balance of 10k XEC. Execution may take up to 24 hours.',
+                '⚠️ XECX redemption larger than hot wallet balance of 10k XEC. Your XEC may take up to 24 hours to arrive.',
             ),
         ).toBeInTheDocument();
     });
@@ -2378,17 +2378,17 @@ describe('<Token /> available actions rendered', () => {
 
         // Token actions are available
         expect(
-            await screen.findByRole('button', { name: '+ Buy' }),
+            await screen.findByRole('button', { name: '+ Stake' }),
         ).toBeInTheDocument();
 
         // Click Redeem to show the redeem form
         await userEvent.click(
-            await screen.findByRole('button', { name: '− Redeem' }),
+            await screen.findByRole('button', { name: '− Unstake' }),
         );
 
         // The redeem button is disabled on load
         const redeemButton = await screen.findByRole('button', {
-            name: /Redeem XECX for XEC/,
+            name: /Unstake to XEC/,
         });
 
         await waitFor(() => expect(redeemButton).toBeDisabled());
@@ -2414,7 +2414,7 @@ describe('<Token /> available actions rendered', () => {
 
         // We see expected confirmation modal to list the Token
         expect(
-            await screen.findByText('Redeem 10,000.00 XECX?'),
+            await screen.findByText('Unstake 10,000.00 XECX?'),
         ).toBeInTheDocument();
         expect(screen.getByText('You receive:')).toBeInTheDocument();
         expect(screen.getByText('10,000.00 XEC')).toBeInTheDocument();
@@ -2422,7 +2422,7 @@ describe('<Token /> available actions rendered', () => {
         // We see the hot wallet alert
         expect(
             screen.queryByText(
-                '⚠️ XECX redemption larger than hot wallet balance of 10k XEC. Execution may take up to 24 hours.',
+                '⚠️ XECX redemption larger than hot wallet balance of 10k XEC. Your XEC may take up to 24 hours to arrive.',
             ),
         ).not.toBeInTheDocument();
 
@@ -2539,13 +2539,13 @@ describe('<Token /> available actions rendered', () => {
             ).toBeInTheDocument();
 
             await userEvent.click(
-                await screen.findByRole('button', { name: '− Redeem' }),
+                await screen.findByRole('button', { name: '− Unstake' }),
             );
 
             // Stay on XEC path first; switch to AlpDex FIRMA
             expect(
                 await screen.findByRole('button', {
-                    name: /Redeem XECX for XEC/,
+                    name: /Unstake to XEC/,
                 }),
             ).toBeInTheDocument();
             const redeemFor = screen.getByRole('group', {
@@ -2561,7 +2561,7 @@ describe('<Token /> available actions rendered', () => {
             );
 
             const alpRedeemButton = await screen.findByRole('button', {
-                name: /Redeem XECX for FIRMA/,
+                name: /Unstake to FIRMA/,
             });
             await waitFor(() => expect(alpRedeemButton).toBeEnabled(), {
                 timeout: 3000,
@@ -2602,7 +2602,7 @@ describe('<Token /> available actions rendered', () => {
             // Still on the redeem screen
             expect(
                 screen.getByRole('button', {
-                    name: /Redeem XECX for FIRMA/,
+                    name: /Unstake to FIRMA/,
                 }),
             ).toBeInTheDocument();
         } finally {

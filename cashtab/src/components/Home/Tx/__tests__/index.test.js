@@ -3786,6 +3786,45 @@ describe('<Tx />', () => {
         // We see the expected token action without ticker (no cache)
         expect(screen.getByText('Listed')).toBeInTheDocument();
     });
+    it('XECX EMPP tx not funded by the payout wallet is not labeled a staking reward', async () => {
+        const thisMock = xecxTx;
+        // Same tx, but funded by someone other than the XECX payout wallet
+        const spoofScript =
+            '76a914000000000000000000000000000000000000000088ac';
+        render(
+            <MemoryRouter>
+                <ThemeProvider theme={theme}>
+                    <Tx
+                        tx={{
+                            ...thisMock.tx,
+                            inputs: thisMock.tx.inputs.map(input => ({
+                                ...input,
+                                outputScript: spoofScript,
+                            })),
+                            parsed: {
+                                ...thisMock.parsed,
+                                replyAddress:
+                                    'ecash:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqs7ratqfx',
+                            },
+                        }}
+                        hashes={[thisMock.sendingHash]}
+                        fiatPrice={0.00003}
+                        fiatCurrency="usd"
+                        cashtabState={{
+                            ...new CashtabState(),
+                            cashtabCache: {
+                                tokens: new Map(),
+                            },
+                        }}
+                    />
+                </ThemeProvider>
+            </MemoryRouter>,
+        );
+
+        expect(screen.queryByText('Staking reward')).not.toBeInTheDocument();
+        // The sender is shown, as for any receive
+        expect(screen.getByText(/Received from/)).toBeInTheDocument();
+    });
     it('Valid XECX tx', async () => {
         const thisMock = xecxTx;
         render(
@@ -3811,8 +3850,9 @@ describe('<Tx />', () => {
         // We see a conventional tx-received icon for the XEC action
         expect(screen.getByTitle('tx-received')).toBeInTheDocument();
 
-        // We see expected label
-        expect(screen.getByText(/Received from/)).toBeInTheDocument();
+        // XEC received in an XECX payout is labeled as a staking reward
+        expect(screen.getByText('Staking reward')).toBeInTheDocument();
+        expect(screen.queryByText(/Received from/)).not.toBeInTheDocument();
 
         // We render the timestamp
         expect(screen.getByText('Dec 27, 2024, 00:00:01')).toBeInTheDocument();
