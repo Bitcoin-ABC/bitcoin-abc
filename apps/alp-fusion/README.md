@@ -118,9 +118,12 @@ fuses ALP without burning tokens.
     Node TCP is `createNodeFusionClient` in `src/node.ts`.
 13. **Coordinator process** — `pnpm start:coordinator` binds control + covert
     from `.env`.
-14. **Node participant CLI** — `pnpm start:participant` derives the non-HD
-    wallet key and runs `createNodeFusionClient` until SIGINT. One ALP UTXO
-    per round; XEC change pays an equal fee share.
+14. **Node participant CLI** — `pnpm start:participant` opens an HD wallet
+    from the mnemonic and runs `createNodeFusionClient` until SIGINT. It
+    spends from any address holding coins and pays the fused token and XEC
+    change to unused change addresses, so its outputs cannot be told apart
+    from other players'. One ALP UTXO per round; XEC change pays an equal
+    fee share.
 
 - **16. Coordinator WebSocket gateway** — `WSS_PORT` binds `/control` and
   `/covert` with the same frames as TCP. `WSS_CERT` and `WSS_KEY` turn that

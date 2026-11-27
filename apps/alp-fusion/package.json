@@ -22,6 +22,7 @@
         "chronik-client": "workspace:^",
         "dotenv": "^16.6.1",
         "ecash-lib": "workspace:^",
+        "ecash-wallet": "workspace:^",
         "protobufjs": "^8.7.2",
         "ws": "^8.21.3"
     },

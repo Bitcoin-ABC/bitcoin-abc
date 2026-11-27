@@ -3,7 +3,13 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 /**
- * Node participant: mnemonic → non-HD key → {@link createNodeFusionClient}.
+ * Node participant: mnemonic → HD wallet → {@link createNodeFusionClient}.
+ *
+ * The wallet is BIP44 account 0, so its first receive address is the same
+ * `m/44'/1899'/0'/0/0` address the operator funds. Before each attempt it
+ * syncs (gap-limit discovery) and spends from any address holding coins.
+ * The fused token output and the XEC change go to the next two unused
+ * change addresses, never back to an input address.
  *
  * One ALP UTXO and one XEC fuel UTXO per round. Change is an uncolored
  * output so the fuel UTXO does not have to be pre-sized to the fee.
@@ -11,17 +17,11 @@
  * coordinator's) so the equal fee share matches the merged tx.
  */
 import { ChronikClient } from 'chronik-client';
-import {
-    Address,
-    DEFAULT_DUST_SATS,
-    HdNode,
-    mnemonicToSeed,
-    Script,
-    shaRmd160,
-    XEC_TOKEN_AWARE_DERIVATION_PATH,
-} from 'ecash-lib';
+import { DEFAULT_DUST_SATS, Script } from 'ecash-lib';
+import { Wallet } from 'ecash-wallet';
 
 import type { FusionChronik } from '../client/chronik.js';
+import { freshChangeScripts, hdFusionKeys } from '../client/hdWallet.js';
 import {
     FusionClient,
     type FusionRoundArgs,
@@ -36,7 +36,6 @@ import {
 } from '../protocol/constants.js';
 import type { WireContribution } from '../protocol/components.js';
 import { estimateAlpSendFeeSats } from '../tx/assemble.js';
-import type { FusionInputKey } from '../tx/sign.js';
 import { parseCsv, parseUint } from './parse.js';
 
 /** Printed for `--help` and missing/invalid env. */
@@ -89,31 +88,13 @@ export interface StartParticipantDeps {
 export interface StartedParticipant {
     config: ParticipantConfig;
     client: FusionClient;
+    /** HD wallet the client spends from and pays change to */
+    wallet: Wallet;
     log: (line: string) => void;
 }
 
 const MNEMONIC_FORMAT =
     'MNEMONIC must be 12 or 24 lowercase words separated by single spaces';
-
-/**
- * Key at {@link XEC_TOKEN_AWARE_DERIVATION_PATH} (`m/44'/1899'/0'/0/0`),
- * the same address as `Wallet.fromMnemonic` without `{ hd: true }`.
- *
- * @param mnemonic - 12 or 24 lowercase words, single spaces
- */
-export function fusionKeyFromMnemonic(mnemonic: string): FusionInputKey {
-    const phrase = checkedMnemonic(mnemonic.trim());
-    const node = HdNode.fromSeed(mnemonicToSeed(phrase)).derivePath(
-        XEC_TOKEN_AWARE_DERIVATION_PATH,
-    );
-    const sk = node.seckey();
-    if (!sk) {
-        throw new ParticipantConfigError(
-            'MNEMONIC did not derive a private key',
-        );
-    }
-    return { sk, pubkey: node.pubkey() };
-}
 
 /**
  * Parse participant config from `process.env` (or a test double).
@@ -205,6 +186,7 @@ export function parseParticipantEnv(
 export function buildParticipantContribution(
     coins: LoadedCoins,
     minPlayers: number,
+    outputs: { tokenOutputScript?: Script; changeScript?: Script } = {},
 ): WireContribution {
     if (!Number.isSafeInteger(minPlayers) || minPlayers < 2) {
         throw new Error('minPlayers must be an integer >= 2');
@@ -238,9 +220,15 @@ export function buildParticipantContribution(
             tokenInputs: [token],
             fuelInputs: [fuel],
             tokenOutputs: [
-                { script: token.script, atoms: token.atoms, sats: dust },
+                {
+                    script: outputs.tokenOutputScript ?? token.script,
+                    atoms: token.atoms,
+                    sats: dust,
+                },
             ],
-            xecOutputs: [{ script: token.script, sats: change }],
+            xecOutputs: [
+                { script: outputs.changeScript ?? token.script, sats: change },
+            ],
         };
     }
     return empty;
@@ -267,13 +255,14 @@ export async function startParticipant(
         throw new ParticipantConfigError(`Chronik client: ${message}`);
     }
 
-    let key: FusionInputKey;
+    let wallet: Wallet;
     try {
-        key = fusionKeyFromMnemonic(config.mnemonic);
+        wallet = Wallet.fromMnemonic(
+            config.mnemonic,
+            chronik as unknown as ChronikClient,
+            { hd: true },
+        );
     } catch (err) {
-        if (err instanceof ParticipantConfigError) {
-            throw err;
-        }
         const message = err instanceof Error ? err.message : String(err);
         throw new ParticipantConfigError(`MNEMONIC: ${message}`);
     }
@@ -284,9 +273,23 @@ export async function startParticipant(
         chronik,
         tokenId: config.tokenId,
         atomTier: config.atomTier,
-        keys: [key],
-        buildContribution: coins =>
-            buildParticipantContribution(coins, config.minPlayers),
+        keys: async () => {
+            await wallet.syncAndDiscoverAddresses({
+                startReceiveIndex: wallet.receiveIndex,
+                startChangeIndex: wallet.changeIndex,
+            });
+            return hdFusionKeys(wallet, config.tokenId);
+        },
+        buildContribution: coins => {
+            const [tokenOutputScript, changeScript] = freshChangeScripts(
+                wallet,
+                2,
+            );
+            return buildParticipantContribution(coins, config.minPlayers, {
+                tokenOutputScript,
+                changeScript,
+            });
+        },
         runRound: deps.runRound,
         onIteration: outcome => {
             log(`alp-fusion participant ${outcome}`);
@@ -298,13 +301,13 @@ export async function startParticipant(
         },
     });
     log(
-        `alp-fusion participant address=${Address.p2pkh(shaRmd160(key.pubkey)).address} ` +
+        `alp-fusion participant address=${wallet.getReceiveAddress(0)} ` +
             `coordinator=${config.coordinatorHost}:${config.controlPort} ` +
             `tokenId=${config.tokenId} atomTier=${config.atomTier} ` +
             `minPlayers=${config.minPlayers}` +
             (config.once ? ' once' : ' loop'),
     );
-    return { config, client, log };
+    return { config, client, wallet, log };
 }
 
 /**

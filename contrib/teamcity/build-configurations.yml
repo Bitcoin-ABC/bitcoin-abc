@@ -951,6 +951,7 @@ builds:
             - modules/ecash-lib-wasm/
             - modules/ecashaddrjs/
             - modules/chronik-client/
+            - modules/ecash-wallet/
             - modules/b58-ts/
             - src/secp256k1/
         env:
@@ -962,6 +963,7 @@ builds:
             - ecash-lib-wasm
             - chronik-client
             - ecash-lib
+            - ecash-wallet
         templates:
             - js-mocha
 

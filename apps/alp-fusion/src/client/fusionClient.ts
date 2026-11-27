@@ -51,7 +51,14 @@ export interface FusionClientOptions extends ContinuousClientOptions {
     chronik: FusionChronik;
     tokenId: string;
     atomTier: bigint;
-    keys: FusionInputKey[];
+    /**
+     * Keys whose P2PKH coins this client may spend. A function is called
+     * before every attempt, so an HD wallet can sync and return the keys
+     * for addresses that hold coins now.
+     */
+    keys:
+        | FusionInputKey[]
+        | (() => FusionInputKey[] | Promise<FusionInputKey[]>);
     /**
      * Turn loaded UTXOs into this round's inputs + fresh token outputs.
      * Wallet policy (chops, change, fee fuel) lives here.
@@ -80,7 +87,7 @@ export class FusionClient {
     readonly #loop: ContinuousClient;
 
     constructor(opts: FusionClientOptions) {
-        if (opts.keys.length === 0) {
+        if (Array.isArray(opts.keys) && opts.keys.length === 0) {
             throw new Error('FusionClient: no keys');
         }
         if (typeof opts.runRound !== 'function') {
@@ -110,9 +117,16 @@ export class FusionClient {
     async fuseOnce(): Promise<FusionAttempt> {
         let coins: LoadedCoins;
         try {
+            const keys =
+                typeof this.#opts.keys === 'function'
+                    ? await this.#opts.keys()
+                    : this.#opts.keys;
+            if (keys.length === 0) {
+                return { outcome: 'idle' };
+            }
             coins = await loadWireInputsFromChronik(
                 this.#opts.chronik,
-                this.#opts.keys,
+                keys,
                 this.#opts.tokenId,
             );
         } catch (err) {

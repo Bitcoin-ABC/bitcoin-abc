@@ -4,13 +4,14 @@
 
 import { expect } from 'chai';
 import { DEFAULT_DUST_SATS, Ecc, Script, shaRmd160, toHex } from 'ecash-lib';
+import { ChronikClient } from 'chronik-client';
+import { Wallet } from 'ecash-wallet';
 import { MockChronikClient } from 'mock-chronik-client';
 
 import type { FusionChronik } from '../../src/client/chronik.js';
 import type { LoadedCoins } from '../../src/client/fusionClient.js';
 import {
     buildParticipantContribution,
-    fusionKeyFromMnemonic,
     parseParticipantEnv,
     PARTICIPANT_ENV_USAGE,
     ParticipantConfigError,
@@ -231,11 +232,97 @@ describe('buildParticipantContribution', () => {
     });
 });
 
+/** Hash160 hex of the participant's HD address (receive or change). */
+function hdPkh(forChange: boolean, index: number): string {
+    const wallet = Wallet.fromMnemonic(MNEMONIC, {} as ChronikClient, {
+        hd: true,
+    });
+    const address = forChange
+        ? wallet.getChangeAddress(index)
+        : wallet.getReceiveAddress(index);
+    return toHex(wallet.getKeypairForAddress(address)!.pkh);
+}
+
 describe('startParticipant once', () => {
-    it('loads Chronik UTXOs and runs one round', async () => {
-        const key = fusionKeyFromMnemonic(MNEMONIC);
-        const pkh = toHex(shaRmd160(key.pubkey));
+    it('spends from HD addresses and pays fresh change addresses', async () => {
         const chronik = new MockChronikClient();
+        chronik.setBlockchainInfo({
+            tipHash: '00'.repeat(32),
+            tipHeight: 800_000,
+        });
+        // Token on the funding address; fuel left on change/0 by an
+        // earlier round. Both must be found by discovery.
+        chronik.setUtxosByScript('p2pkh', hdPkh(false, 0), [
+            {
+                outpoint: { txid: 'aa'.repeat(32), outIdx: 0 },
+                blockHeight: 100,
+                isCoinbase: false,
+                sats: DEFAULT_DUST_SATS,
+                isFinal: true,
+                token: {
+                    tokenId: TOKEN_ID,
+                    tokenType: ALP,
+                    atoms: 40n,
+                    isMintBaton: false,
+                },
+            },
+        ]);
+        chronik.setUtxosByScript('p2pkh', hdPkh(true, 0), [
+            {
+                outpoint: { txid: 'bb'.repeat(32), outIdx: 1 },
+                blockHeight: 100,
+                isCoinbase: false,
+                sats: 50_000n,
+                isFinal: true,
+            },
+        ]);
+        const inputScripts = new Set([hdPkh(false, 0), hdPkh(true, 0)]);
+        const started = await startParticipant(
+            parseParticipantEnv({ ...baseEnv(), MIN_PLAYERS: '2', ONCE: '1' }),
+            {
+                createChronik: () => chronik as unknown as FusionChronik,
+                runRound: async args => {
+                    const { contribution } = args;
+                    expect(contribution.tokenInputs).to.have.length(1);
+                    expect(contribution.fuelInputs).to.have.length(1);
+                    const outScripts = [
+                        ...contribution.tokenOutputs,
+                        ...(contribution.xecOutputs ?? []),
+                    ].map(o => o.script.toHex());
+                    // change/0 is used, so outputs go to change/1 and /2
+                    expect(outScripts).to.deep.equal([
+                        Script.p2pkh(
+                            Buffer.from(hdPkh(true, 1), 'hex'),
+                        ).toHex(),
+                        Script.p2pkh(
+                            Buffer.from(hdPkh(true, 2), 'hex'),
+                        ).toHex(),
+                    ]);
+                    for (const pkh of inputScripts) {
+                        expect(
+                            outScripts.includes(
+                                Script.p2pkh(Buffer.from(pkh, 'hex')).toHex(),
+                            ),
+                        ).to.equal(false);
+                    }
+                    return {
+                        rawTx: new Uint8Array([1]),
+                        txid: 'dd'.repeat(32),
+                    };
+                },
+            },
+        );
+        await runParticipant(started);
+        expect(started.wallet.changeIndex).to.equal(1);
+    });
+
+    it('loads Chronik UTXOs and runs one round', async () => {
+        const pkh = hdPkh(false, 0);
+        const chronik = new MockChronikClient();
+        chronik.setBlockchainInfo({
+            tipHash: '00'.repeat(32),
+            tipHeight: 800_000,
+        });
         chronik.setUtxosByScript('p2pkh', pkh, [
             {
                 outpoint: { txid: 'aa'.repeat(32), outIdx: 0 },
