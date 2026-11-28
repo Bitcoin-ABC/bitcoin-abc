@@ -44,32 +44,46 @@ from .exceptions import (
     UnsupportedSlpTokenType,
 )
 
-# protocol code (prefix) -- this appears after the 'OP_RETURN + OP_PUSH(4)' bytes in
-# the ScriptOutput for *ALL* SLP scripts
+# protocol code (prefix) -- this is the first push after the OP_RETURN in the
+# ScriptOutput for *ALL* SLP scripts
 lokad_id = b"SLP\x00"
 
 # Token types
 TOKEN_TYPE_FUNGIBLE = 0x01
 """Type 1"""
+TOKEN_TYPE_MINT_VAULT = 0x02
+"""Type 2 (Mint Vault)"""
 TOKEN_TYPE_NFT1_CHILD = 0x41
 """Type 1 as NFT child (65)"""
 TOKEN_TYPE_NFT1_GROUP = 0x81
 """Type 1 as NFT parent (129)"""
 # any token types not in this set will be rejected
 valid_token_types = frozenset(
-    (TOKEN_TYPE_FUNGIBLE, TOKEN_TYPE_NFT1_CHILD, TOKEN_TYPE_NFT1_GROUP)
+    (
+        TOKEN_TYPE_FUNGIBLE,
+        TOKEN_TYPE_MINT_VAULT,
+        TOKEN_TYPE_NFT1_CHILD,
+        TOKEN_TYPE_NFT1_GROUP,
+    )
 )
+# Token id used to track outputs of transactions with an unsupported SLP token
+# type. The outputs are conservatively assumed to hold tokens of unknown
+# amount (this mirrors Chronik's behavior). The null id cannot collide with a
+# real token id, which is the txid of a GENESIS transaction.
+UNKNOWN_TOKEN_ID_HEX = "00" * 32
 
 # Field sizes, in bytes
 TOKEN_TYPE_MAX_SIZE = 2
 TOKEN_ID_SIZE = 32
 TOKEN_DOCUMENT_HASH_SIZE = 32
 QUANTITY_SIZE = 8
+MINT_VAULT_SCRIPTHASH_SIZE = 20
 
 # Message limits
 MAX_DECIMALS = 9
 MAX_OUTPUT_QUANTITIES = 19
-"""Maximum number of token output quantities in a SEND message"""
+"""Maximum number of token output quantities in a SEND message, or of minted
+quantities in a Mint Vault MINT message"""
 MIN_MINT_BATON_VOUT = 2
 """The mint baton cannot be on the OP_RETURN output or on the minted tokens
 output"""
@@ -100,8 +114,16 @@ class ScriptOutput(address.ScriptOutput):
     from the script bytes anyway in a well formed instance).
     """
 
-    _protocol_prefix: ClassVar[bytes] = (
-        _i2b(address.OpCodes.OP_RETURN) + _i2b(4) + lokad_id
+    # The lokad id may be pushed with any of the data push opcodes, not only
+    # the minimal one.
+    _protocol_prefixes: ClassVar[tuple[bytes, ...]] = tuple(
+        _i2b(address.OpCodes.OP_RETURN) + push + lokad_id
+        for push in (
+            _i2b(4),
+            _i2b(address.OpCodes.OP_PUSHDATA1) + (4).to_bytes(1, "little"),
+            _i2b(address.OpCodes.OP_PUSHDATA2) + (4).to_bytes(2, "little"),
+            _i2b(address.OpCodes.OP_PUSHDATA4) + (4).to_bytes(4, "little"),
+        )
     )
 
     # Optimization. In a normal call path cls.protocol_match parses a message and
@@ -128,7 +150,7 @@ class ScriptOutput(address.ScriptOutput):
         """Returns True if the passed-in bytes are a valid OP_RETURN script
         for SLP."""
         # fast test -- most ScriptOutputs that aren't SLP will fail here quickly
-        if not script_bytes.startswith(cls._protocol_prefix):
+        if not script_bytes.startswith(cls._protocol_prefixes):
             return False
         # fast test passed -- next try the slow test -- attempt to parse and
         # validate OP_RETURN message
@@ -151,6 +173,21 @@ class ScriptOutput(address.ScriptOutput):
             traceback.print_exc(file=sys.stderr)
             pass
         return False
+
+    @classmethod
+    def unsupported_token_type(cls, script_bytes: bytes) -> int | None:
+        """If the passed-in bytes are a SLP OP_RETURN script with a token type
+        that we do not support, return this token type. Otherwise return None.
+        """
+        if not script_bytes.startswith(cls._protocol_prefixes):
+            return None
+        try:
+            Message.parse(script_bytes)
+        except UnsupportedSlpTokenType as e:
+            return e.args[0]
+        except Error:
+            pass
+        return None
 
 
 # /ScriptOutput
@@ -248,6 +285,7 @@ class Message:
         based on self.transaction_type. Raises Error if unknown
         transaction_type."""
         tt = self.transaction_type
+        is_mint_vault = self.token_type == TOKEN_TYPE_MINT_VAULT
         if tt == "GENESIS":
             return (
                 "token_type",
@@ -259,8 +297,18 @@ class Message:
                 "token_doc_url",
                 "token_doc_hash",
                 "decimals",
-                "mint_baton_vout",
+                "mint_vault_scripthash" if is_mint_vault else "mint_baton_vout",
                 "initial_token_mint_quantity",
+            )
+        elif tt == "MINT" and is_mint_vault:
+            return (
+                "token_type",
+                "transaction_type",
+                "lokad_id",
+                "nft_flag",
+                "token_id",
+                "token_id_hex",
+                "mint_quantities",
             )
         elif tt == "MINT":
             return (
@@ -374,8 +422,17 @@ class Message:
         return self._parseChunkToInt(self.chunks[7], 1, 1, True)
 
     @property
+    def mint_vault_scripthash(self) -> bytes:
+        """Valid for GENESIS of the Mint Vault (type 2) token type only."""
+        return self.chunks[8]
+
+    @property
     def mint_baton_vout(self) -> int:
-        """May return None. Valid for MINT and GENESIS."""
+        """May return None. Valid for MINT and GENESIS.
+        Always None for the Mint Vault (type 2) token type, which has no
+        minting baton."""
+        if self.token_type == TOKEN_TYPE_MINT_VAULT:
+            return None
         if self.transaction_type == "GENESIS":
             return self._parseChunkToInt(self.chunks[8], 1, 1)
         else:
@@ -416,7 +473,19 @@ class Message:
     # - mint_baton_vout is also MINT propety here (as well as a GENESIS property)
     @property
     def additional_token_quantity(self) -> int:
+        """Valid for MINT, except for the Mint Vault (type 2) token type"""
         return self._parseChunkToInt(self.chunks[5], QUANTITY_SIZE, QUANTITY_SIZE, True)
+
+    @property
+    def mint_quantities(self) -> tuple[int, ...]:  # ret[0] is always 0
+        """Valid for MINT of the Mint Vault (type 2) token type only.
+        Returns the minted quantities as a tuple of ints, indexed by output
+        number like token_output (so ret[0] is an explicit 0 for the
+        OP_RETURN output)."""
+        return (0,) + tuple(
+            self._parseChunkToInt(field, QUANTITY_SIZE, QUANTITY_SIZE, True)
+            for field in self.chunks[4:]
+        )
 
     # -- COMMIT properties
     @property
@@ -500,7 +569,6 @@ class Message:
         if len(self) <= 2:
             raise InvalidOutputMessage("Missing SLP command")
 
-        # (the following logic is all for version 1)
         try:
             transaction_type = self.transaction_type
         except UnicodeDecodeError:
@@ -523,14 +591,21 @@ class Message:
             if self.decimals > MAX_DECIMALS:
                 raise InvalidOutputMessage("Too many decimals")
 
-            # handle baton for additional minting, but may be empty
-            v = self.mint_baton_vout
-            if v is not None and v < MIN_MINT_BATON_VOUT:
-                raise InvalidOutputMessage("Mint baton cannot be on vout=0 or 1")
-            elif v is not None and self.nft_flag == "NFT_CHILD":
-                raise InvalidOutputMessage(
-                    "Cannot have a minting baton in a NFT_CHILD token."
-                )
+            if token_type == TOKEN_TYPE_MINT_VAULT:
+                # The mint vault script hash replaces the mint baton
+                if len(self.mint_vault_scripthash) != MINT_VAULT_SCRIPTHASH_SIZE:
+                    raise InvalidOutputMessage(
+                        "Mint vault scripthash is incorrect length"
+                    )
+            else:
+                # handle baton for additional minting, but may be empty
+                v = self.mint_baton_vout
+                if v is not None and v < MIN_MINT_BATON_VOUT:
+                    raise InvalidOutputMessage("Mint baton cannot be on vout=0 or 1")
+                elif v is not None and self.nft_flag == "NFT_CHILD":
+                    raise InvalidOutputMessage(
+                        "Cannot have a minting baton in a NFT_CHILD token."
+                    )
 
             # handle initial token quantity issuance
             self.initial_token_mint_quantity  # ensure parses
@@ -555,6 +630,20 @@ class Message:
                 raise InvalidOutputMessage(
                     f"More than {MAX_OUTPUT_QUANTITIES} output amounts"
                 )
+        elif transaction_type == "MINT" and token_type == TOKEN_TYPE_MINT_VAULT:
+            # Mint Vault MINT has 1 to MAX_OUTPUT_QUANTITIES quantities and no
+            # mint baton
+            mint_quantities = self.mint_quantities  # ensure parses
+            # don't count the explicit [0] we inserted.
+            num_mint_quantities = len(mint_quantities) - 1
+            if num_mint_quantities < 1:
+                raise InvalidOutputMessage("MINT with too few parameters")
+            if num_mint_quantities > MAX_OUTPUT_QUANTITIES:
+                raise InvalidOutputMessage(
+                    f"More than {MAX_OUTPUT_QUANTITIES} output amounts"
+                )
+            if len(self.token_id) != TOKEN_ID_SIZE:
+                raise InvalidOutputMessage("token_id is wrong length")
         elif transaction_type == "MINT":
             if self.nft_flag == "NFT_CHILD":
                 raise InvalidOutputMessage("Cannot have MINT with NFT_CHILD")
@@ -799,7 +888,11 @@ class WalletData(PrintError):
     more information once we add validation.  See the .clear() method
     which describes each data item."""
 
-    DATA_VERSION = 0.1  # used by load/save for data storage versioning
+    # used by load/save for data storage versioning
+    # 0.2: track type 2 (Mint Vault) tokens and unsupported token types, and
+    #      accept non-minimal push opcodes for the lokad id. Older data may be
+    #      missing such token outputs, so it needs a rebuild.
+    DATA_VERSION = 0.2
 
     def __init__(self, wallet) -> None:
         assert wallet
@@ -989,6 +1082,13 @@ class WalletData(PrintError):
         with locks held."""
         outputs = tx.outputs()
         so = outputs and outputs[0][1]
+        if isinstance(so, address.ScriptOutput) and not isinstance(so, ScriptOutput):
+            # Not a supported SLP message. If this is a SLP message with a token
+            # type that we don't know about, conservatively assume that all
+            # outputs may hold tokens, to avoid burning them.
+            if ScriptOutput.unsupported_token_type(so.script) is not None:
+                self._add_unknown_tx(outputs, txid)
+            return
         # Note: ScriptOutput here is the subclass defined in this file, not
         # address.ScriptOutput
         if not isinstance(so, ScriptOutput):
@@ -997,6 +1097,11 @@ class WalletData(PrintError):
         try:
             if transaction_type == "GENESIS":
                 self._add_genesis_or_mint_tx(so, outputs, txid, tx)
+            elif (
+                transaction_type == "MINT"
+                and so.message.token_type == TOKEN_TYPE_MINT_VAULT
+            ):
+                self._add_mint_vault_mint_tx(so, outputs, txid, tx)
             elif transaction_type == "MINT":
                 self._add_genesis_or_mint_tx(so, outputs, txid, tx)
             elif transaction_type == "SEND":
@@ -1080,7 +1185,31 @@ class WalletData(PrintError):
         token_type = so.message.token_type
         token_id_hex = so.message.token_id_hex
         assert token_type in valid_token_types, "Invalid token type: FIXME"  # paranoia
-        amounts = so.message.token_output
+        self._add_token_amounts(token_id_hex, so.message.token_output, outputs, txid)
+
+    def _add_mint_vault_mint_tx(self, so, outputs, txid, tx) -> None:
+        """Caller should hold locks. This adds the outputs of a Mint Vault (type
+        2) MINT for addresses that are mine to appropriate internal data
+        structures.
+
+        Note that we don't check that the tx spends an output of the mint
+        vault, so it is possible that the tokens are actually invalid. It is
+        safer to assume they are valid to prevent burning them."""
+        assert so.message.token_type == TOKEN_TYPE_MINT_VAULT
+        self._add_token_amounts(
+            so.message.token_id_hex, so.message.mint_quantities, outputs, txid
+        )
+
+    def _add_unknown_tx(self, outputs, txid) -> None:
+        """Caller should hold locks. Mark all outputs of a tx with an
+        unsupported SLP token type as holding an unknown token."""
+        for n in range(1, len(outputs)):
+            _type, addr, _dummy = outputs[n]
+            self._add_txo(UNKNOWN_TOKEN_ID_HEX, txid, n, addr, 0)
+
+    def _add_token_amounts(self, token_id_hex, amounts, outputs, txid) -> None:
+        """Caller should hold locks. `amounts` is indexed by output number,
+        with amounts[0] being the OP_RETURN output."""
         amounts = amounts[
             : len(outputs)
         ]  # truncate amounts to match outputs -- shouldn't we reject such malformed messages?

@@ -1,8 +1,11 @@
 import json
 import unittest
+from unittest.mock import Mock
 
 from .. import address
+from ..storage import WalletStorage
 from ..tokens import slp
+from ..transaction import Transaction
 
 script_tests_json = r"""
 [
@@ -122,9 +125,79 @@ script_tests_json = r"""
   "code": null
  },
  {
-    "msg": "(unsupported token type, must be token_type=1): 2 bytes for token_type=2",
-    "script": "6a04534c50000200020747454e455349534c004c004c004c0001004c00080000000000000064",
+    "msg": "(unsupported token type): 2 bytes for token_type=3",
+    "script": "6a04534c50000200030747454e455349534c004c004c004c0001004c00080000000000000064",
     "code": 255
+ },
+ {
+  "msg": "OK: minimal type 2 (Mint Vault) GENESIS",
+  "script": "6a04534c500001020747454e455349534c004c004c004c000100147777777777777777777777777777777777777777080000000000000064",
+  "code": null
+ },
+ {
+  "msg": "OK: type 2 (Mint Vault) GENESIS with lokad pushed using PUSHDATA1",
+  "script": "6a4c04534c500001020747454e455349534c004c004c004c000100147777777777777777777777777777777777777777080000000000000064",
+  "code": null
+ },
+ {
+  "msg": "(must be invalid: wrong size): type 2 GENESIS with empty mint vault scripthash",
+  "script": "6a04534c500001020747454e455349534c004c004c004c0001004c00080000000000000064",
+  "code": 10
+ },
+ {
+  "msg": "(must be invalid: wrong size): type 2 GENESIS with mint baton instead of mint vault scripthash",
+  "script": "6a04534c500001020747454e455349534c004c004c004c0001000102080000000000000064",
+  "code": 10
+ },
+ {
+  "msg": "(must be invalid: wrong size): type 2 GENESIS with 21-byte mint vault scripthash",
+  "script": "6a04534c500001020747454e455349534c004c004c004c00010015777777777777777777777777777777777777777777080000000000000064",
+  "code": 10
+ },
+ {
+  "msg": "(must be invalid: too few parameters): type 2 GENESIS without initial quantity",
+  "script": "6a04534c500001020747454e455349534c004c004c004c000100147777777777777777777777777777777777777777",
+  "code": 12
+ },
+ {
+  "msg": "OK: type 2 (Mint Vault) MINT with 1 quantity",
+  "script": "6a04534c50000102044d494e54208888888888888888888888888888888888888888888888888888888888888888080000000000000064",
+  "code": null
+ },
+ {
+  "msg": "OK: type 2 (Mint Vault) MINT with 19 quantities",
+  "script": "6a04534c50000102044d494e54208888888888888888888888888888888888888888888888888888888888888888080000000000000064080000000000000064080000000000000064080000000000000064080000000000000064080000000000000064080000000000000064080000000000000064080000000000000064080000000000000064080000000000000064080000000000000064080000000000000064080000000000000064080000000000000064080000000000000064080000000000000064080000000000000064080000000000000064",
+  "code": null
+ },
+ {
+  "msg": "(must be invalid: too few parameters): type 2 MINT without quantity",
+  "script": "6a04534c50000102044d494e54208888888888888888888888888888888888888888888888888888888888888888",
+  "code": 12
+ },
+ {
+  "msg": "(must be invalid: too many parameters): type 2 MINT with 20 quantities",
+  "script": "6a04534c50000102044d494e54208888888888888888888888888888888888888888888888888888888888888888080000000000000064080000000000000064080000000000000064080000000000000064080000000000000064080000000000000064080000000000000064080000000000000064080000000000000064080000000000000064080000000000000064080000000000000064080000000000000064080000000000000064080000000000000064080000000000000064080000000000000064080000000000000064080000000000000064080000000000000064",
+  "code": 21
+ },
+ {
+  "msg": "(must be invalid: wrong size): type 2 MINT with 7-byte quantity",
+  "script": "6a04534c50000102044d494e542088888888888888888888888888888888888888888888888888888888888888880700000000000000",
+  "code": 10
+ },
+ {
+  "msg": "(must be invalid: wrong size): type 2 MINT with 31-byte token_id",
+  "script": "6a04534c50000102044d494e541f88888888888888888888888888888888888888888888888888888888888888080000000000000064",
+  "code": 10
+ },
+ {
+  "msg": "OK: type 2 (Mint Vault) 2-output SEND",
+  "script": "6a04534c500001020453454e44208888888888888888888888888888888888888888888888888888888888888888080000000000000064080000000000000064",
+  "code": null
+ },
+ {
+  "msg": "(unsupported token type): token_type=3",
+  "script": "6a04534c500001030453454e44208888888888888888888888888888888888888888888888888888888888888888080000000000000064",
+  "code": 255
  },
  {
   "msg": "(must be invalid: wrong size): 3 bytes for token_type",
@@ -457,6 +530,7 @@ errorcodes = {
     ("Ticker too long",): 10,
     ("Token document hash is incorrect length",): 10,
     ("token_id is wrong length",): 10,
+    ("Mint vault scripthash is incorrect length",): 10,
     # 11- improper value
     ("Too many decimals",): 11,
     ("Bad transaction type",): 11,
@@ -468,6 +542,7 @@ errorcodes = {
     ("GENESIS with incorrect number of parameters",): 12,
     ("SEND with too few parameters",): 12,
     ("MINT with incorrect number of parameters",): 12,
+    ("MINT with too few parameters",): 12,
     # specific
     ("More than 19 output amounts",): 21,
     # SlpUnsupportedSlpTokenType : 255 below
@@ -554,6 +629,9 @@ class SLPTests(unittest.TestCase):
             with self.subTest(description=description, script=scripthex):
                 sco = address.ScriptOutput(bytes.fromhex(scripthex))
                 slp_sco = slp.ScriptOutput(sco.script)  # should not raise
+                if slp_sco.message.token_type == slp.TOKEN_TYPE_MINT_VAULT:
+                    # We have no builder for type 2 (Mint Vault) messages
+                    continue
                 _type = slp_sco.message.transaction_type
                 if _type == "GENESIS":
                     try:
@@ -600,6 +678,117 @@ class SLPTests(unittest.TestCase):
                 else:
                     raise RuntimeError("Unexpected transation_type")
                 ctr += 1
+
+
+def make_tx_hex(op_return_hex: str, num_p2pkh_outputs: int) -> str:
+    """Serialize a dummy transaction with an OP_RETURN output followed by
+    `num_p2pkh_outputs` P2PKH outputs."""
+    p2pkh = "1976a914" + 20 * "aa" + "88ac"
+    return (
+        "02000000"
+        # 1 input with a dummy outpoint and empty scriptSig
+        + "01"
+        + 32 * "33"
+        + "00000000"
+        + "00"
+        + "ffffffff"
+        + f"{num_p2pkh_outputs + 1:02x}"
+        + 8 * "00"
+        + f"{len(op_return_hex) // 2:02x}"
+        + op_return_hex
+        + num_p2pkh_outputs * ("2202000000000000" + p2pkh)
+        + "00000000"
+    )
+
+
+LOKAD = "6a04534c5000"
+TOKEN_ID = 32 * "88"
+QTY_100 = "080000000000000064"
+QTY_42 = "08000000000000002a"
+GENESIS_V2 = (
+    LOKAD
+    + "0102"
+    + "0747454e45534953"
+    + 4 * "4c00"
+    + "0100"
+    + "14"
+    + 20 * "77"
+    + QTY_100
+)
+MINT_V2 = LOKAD + "0102" + "044d494e54" + "20" + TOKEN_ID + QTY_100 + QTY_42
+SEND_V2 = LOKAD + "0102" + "0453454e44" + "20" + TOKEN_ID + QTY_100 + QTY_42
+SEND_UNKNOWN_TYPE = LOKAD + "0103" + "0453454e44" + "20" + TOKEN_ID + QTY_100
+SEND_V1_PUSHDATA1_LOKAD = (
+    "6a4c04534c5000" + "0101" + "0453454e44" + "20" + TOKEN_ID + QTY_100
+)
+
+
+class SLPWalletDataTests(unittest.TestCase):
+    def setUp(self):
+        self.wallet = Mock()
+        self.wallet.storage = WalletStorage("dummy_path", in_memory_only=True)
+        # Make the wallet recognize all outputs as ours.
+        self.wallet.is_mine.return_value = True
+        self.wallet.diagnostic_name.return_value = "test_wallet"
+        self.slp_data = slp.WalletData(self.wallet)
+
+    def add_tx(self, op_return_hex: str, num_p2pkh_outputs: int) -> str:
+        tx = Transaction(bytes.fromhex(make_tx_hex(op_return_hex, num_p2pkh_outputs)))
+        txid = tx.txid()
+        self.slp_data.add_tx(txid, tx)
+        return txid
+
+    def test_mint_vault_genesis(self):
+        txid = self.add_tx(GENESIS_V2, 2)
+        self.assertFalse(self.slp_data.txo_has_token(f"{txid}:0"))
+        self.assertEqual(self.slp_data.token_info_for_txo(f"{txid}:1"), (txid, 100))
+        self.assertFalse(self.slp_data.txo_has_token(f"{txid}:2"))
+
+    def test_mint_vault_mint(self):
+        txid = self.add_tx(MINT_V2, 3)
+        self.assertFalse(self.slp_data.txo_has_token(f"{txid}:0"))
+        self.assertEqual(self.slp_data.token_info_for_txo(f"{txid}:1"), (TOKEN_ID, 100))
+        self.assertEqual(self.slp_data.token_info_for_txo(f"{txid}:2"), (TOKEN_ID, 42))
+        self.assertFalse(self.slp_data.txo_has_token(f"{txid}:3"))
+        self.assertEqual(self.slp_data.get_batons(TOKEN_ID), [])
+
+    def test_mint_vault_send(self):
+        txid = self.add_tx(SEND_V2, 3)
+        self.assertEqual(self.slp_data.token_info_for_txo(f"{txid}:1"), (TOKEN_ID, 100))
+        self.assertEqual(self.slp_data.token_info_for_txo(f"{txid}:2"), (TOKEN_ID, 42))
+        self.assertFalse(self.slp_data.txo_has_token(f"{txid}:3"))
+
+    def test_unknown_token_type(self):
+        txid = self.add_tx(SEND_UNKNOWN_TYPE, 3)
+        self.assertFalse(self.slp_data.txo_has_token(f"{txid}:0"))
+        # All the outputs are assumed to hold tokens
+        for n in (1, 2, 3):
+            self.assertEqual(
+                self.slp_data.token_info_for_txo(f"{txid}:{n}"),
+                (slp.UNKNOWN_TOKEN_ID_HEX, 0),
+            )
+        self.slp_data.rm_tx(txid)
+        for n in (1, 2, 3):
+            self.assertFalse(self.slp_data.txo_has_token(f"{txid}:{n}"))
+
+    def test_non_minimal_lokad_push(self):
+        txid = self.add_tx(SEND_V1_PUSHDATA1_LOKAD, 2)
+        self.assertEqual(self.slp_data.token_info_for_txo(f"{txid}:1"), (TOKEN_ID, 100))
+        self.assertFalse(self.slp_data.txo_has_token(f"{txid}:2"))
+
+    def test_not_slp(self):
+        txid = self.add_tx("6a04deadbeef", 2)
+        self.assertFalse(self.slp_data.txo_has_token(f"{txid}:1"))
+        self.assertFalse(self.slp_data.txo_has_token(f"{txid}:2"))
+
+    def test_old_data_version_needs_rebuild(self):
+        self.slp_data.save()
+        self.assertTrue(self.slp_data.load())
+        data = self.wallet.storage.get("slp")
+        data["version"] = 0.1
+        self.wallet.storage.put("slp", data)
+        self.assertFalse(self.slp_data.load())
+        self.assertTrue(self.slp_data.need_rebuild)
 
 
 if __name__ == "__main__":
