@@ -680,10 +680,13 @@ class SLPTests(unittest.TestCase):
                 ctr += 1
 
 
-def make_tx_hex(op_return_hex: str, num_p2pkh_outputs: int) -> str:
+P2PKH = "76a914" + 20 * "aa" + "88ac"
+P2PK = "21" + "02" + 32 * "bb" + "ac"
+
+
+def make_tx_hex(op_return_hex: str, output_scripts: list[str]) -> str:
     """Serialize a dummy transaction with an OP_RETURN output followed by
-    `num_p2pkh_outputs` P2PKH outputs."""
-    p2pkh = "1976a914" + 20 * "aa" + "88ac"
+    outputs with the given scripts."""
     return (
         "02000000"
         # 1 input with a dummy outpoint and empty scriptSig
@@ -692,11 +695,14 @@ def make_tx_hex(op_return_hex: str, num_p2pkh_outputs: int) -> str:
         + "00000000"
         + "00"
         + "ffffffff"
-        + f"{num_p2pkh_outputs + 1:02x}"
+        + f"{len(output_scripts) + 1:02x}"
         + 8 * "00"
         + f"{len(op_return_hex) // 2:02x}"
         + op_return_hex
-        + num_p2pkh_outputs * ("2202000000000000" + p2pkh)
+        + "".join(
+            "2202000000000000" + f"{len(script) // 2:02x}" + script
+            for script in output_scripts
+        )
         + "00000000"
     )
 
@@ -718,6 +724,18 @@ GENESIS_V2 = (
 MINT_V2 = LOKAD + "0102" + "044d494e54" + "20" + TOKEN_ID + QTY_100 + QTY_42
 SEND_V2 = LOKAD + "0102" + "0453454e44" + "20" + TOKEN_ID + QTY_100 + QTY_42
 SEND_UNKNOWN_TYPE = LOKAD + "0103" + "0453454e44" + "20" + TOKEN_ID + QTY_100
+
+
+def genesis_v1(baton_hex: str) -> str:
+    return (
+        LOKAD + "0101" + "0747454e45534953" + 4 * "4c00" + "0100" + baton_hex + QTY_100
+    )
+
+
+def mint_v1(baton_hex: str) -> str:
+    return LOKAD + "0101" + "044d494e54" + "20" + TOKEN_ID + baton_hex + QTY_100
+
+
 SEND_V1_PUSHDATA1_LOKAD = (
     "6a4c04534c5000" + "0101" + "0453454e44" + "20" + TOKEN_ID + QTY_100
 )
@@ -732,8 +750,12 @@ class SLPWalletDataTests(unittest.TestCase):
         self.wallet.diagnostic_name.return_value = "test_wallet"
         self.slp_data = slp.WalletData(self.wallet)
 
-    def add_tx(self, op_return_hex: str, num_p2pkh_outputs: int) -> str:
-        tx = Transaction(bytes.fromhex(make_tx_hex(op_return_hex, num_p2pkh_outputs)))
+    def add_tx(self, op_return_hex: str, outputs: int | list[str]) -> str:
+        """`outputs` is either a list of output scripts, or a number of P2PKH
+        outputs."""
+        if isinstance(outputs, int):
+            outputs = outputs * [P2PKH]
+        tx = Transaction(bytes.fromhex(make_tx_hex(op_return_hex, outputs)))
         txid = tx.txid()
         self.slp_data.add_tx(txid, tx)
         return txid
@@ -775,6 +797,33 @@ class SLPWalletDataTests(unittest.TestCase):
         txid = self.add_tx(SEND_V1_PUSHDATA1_LOKAD, 2)
         self.assertEqual(self.slp_data.token_info_for_txo(f"{txid}:1"), (TOKEN_ID, 100))
         self.assertFalse(self.slp_data.txo_has_token(f"{txid}:2"))
+
+    def test_mint_baton_out_of_range(self):
+        # The mint baton output does not exist. This doesn't invalidate the
+        # minted tokens.
+        txid = self.add_tx(genesis_v1("0105"), 2)
+        self.assertEqual(self.slp_data.token_info_for_txo(f"{txid}:1"), (txid, 100))
+        self.assertFalse(self.slp_data.txo_has_token(f"{txid}:2"))
+        self.assertEqual(self.slp_data.get_batons(txid), [])
+
+        txid = self.add_tx(mint_v1("0109"), 2)
+        self.assertEqual(self.slp_data.token_info_for_txo(f"{txid}:1"), (TOKEN_ID, 100))
+        self.assertFalse(self.slp_data.txo_has_token(f"{txid}:2"))
+
+        # Out of range mint baton with only the OP_RETURN output
+        txid = self.add_tx(genesis_v1("0102"), 0)
+        self.assertEqual(self.slp_data.get_batons(txid), [])
+
+    def test_mint_baton_with_non_address_output_1(self):
+        # The minted tokens are sent to a non-address output. This doesn't
+        # invalidate the mint baton.
+        txid = self.add_tx(genesis_v1("0102"), [P2PK, P2PKH])
+        self.assertFalse(self.slp_data.txo_has_token(f"{txid}:1"))
+        self.assertEqual(self.slp_data.get_batons(txid), [f"{txid}:2"])
+
+        txid = self.add_tx(mint_v1("0102"), [P2PK, P2PKH])
+        self.assertFalse(self.slp_data.txo_has_token(f"{txid}:1"))
+        self.assertEqual(self.slp_data.get_batons(TOKEN_ID), [f"{txid}:2"])
 
     def test_not_slp(self):
         txid = self.add_tx("6a04deadbeef", 2)

@@ -1153,15 +1153,11 @@ class WalletData(PrintError):
         is_genesis = so.message.transaction_type == "GENESIS"
         token_id_hex = txid if is_genesis else so.message.token_id_hex
         assert token_type in valid_token_types, "Invalid token type: FIXME"  # paranoia
-        r_type, r_addr, _dummy = outputs[1]  # may raise
 
-        # Not clear here if we should be rejecting the whole message or
-        # just the output.  Comment this out when that becomes clear.
-        # For now I'm doing what the EC-SLP wallet did rejecting this
-        # genesis message here.
-        assert r_type == bitcoin.TYPE_ADDRESS, (
-            "Token genesis/mint: output 1 != TYPE_ADDRESS, ignoring tx"
-        )
+        # Like Chronik, each output is handled independently: the mint baton
+        # and the minted tokens are still valid if the other one is sent to a
+        # non-address output, or if the mint baton output does not exist.
+        # Non-address outputs are silently ignored by _add_txo.
 
         # neither of the below 2 can ever be negative due to how we read the bytes
         baton_vout = so.message.mint_baton_vout
@@ -1170,14 +1166,12 @@ class WalletData(PrintError):
             if is_genesis
             else so.message.additional_token_quantity
         )
-        if baton_vout is not None:
-            _b_type, b_addr, _dummy = outputs[baton_vout]  # may raise
-            # SLP wallet silently ignored non-TYPE_ADDRESS, so we do same here.
-            # assert b_type == bitcoin.TYPE_ADDRESS, f"Token baton vout ({baton_vout}) != TYPE_ADDRESS, ignoring tx"
-            self._add_mint_baton(
-                token_id_hex, txid, baton_vout, b_addr
-            )  # this silently ignores non-TYPE_ADDRESS
-        self._add_txo(token_id_hex, txid, 1, r_addr, token_qty)
+        if baton_vout is not None and baton_vout < len(outputs):
+            _b_type, b_addr, _dummy = outputs[baton_vout]
+            self._add_mint_baton(token_id_hex, txid, baton_vout, b_addr)
+        if len(outputs) > 1:
+            _r_type, r_addr, _dummy = outputs[1]
+            self._add_txo(token_id_hex, txid, 1, r_addr, token_qty)
 
     def _add_send_tx(self, so, outputs, txid, tx) -> None:
         """Caller should hold locks. This adds the send for addresses that are
