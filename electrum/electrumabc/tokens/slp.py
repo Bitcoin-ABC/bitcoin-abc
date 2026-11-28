@@ -47,8 +47,44 @@ from .exceptions import (
 # protocol code (prefix) -- this appears after the 'OP_RETURN + OP_PUSH(4)' bytes in
 # the ScriptOutput for *ALL* SLP scripts
 lokad_id = b"SLP\x00"
+
+# Token types
+TOKEN_TYPE_FUNGIBLE = 0x01
+"""Type 1"""
+TOKEN_TYPE_NFT1_CHILD = 0x41
+"""Type 1 as NFT child (65)"""
+TOKEN_TYPE_NFT1_GROUP = 0x81
+"""Type 1 as NFT parent (129)"""
 # any token types not in this set will be rejected
-valid_token_types = frozenset((1, 65, 129))
+valid_token_types = frozenset(
+    (TOKEN_TYPE_FUNGIBLE, TOKEN_TYPE_NFT1_CHILD, TOKEN_TYPE_NFT1_GROUP)
+)
+
+# Field sizes, in bytes
+TOKEN_TYPE_MAX_SIZE = 2
+TOKEN_ID_SIZE = 32
+TOKEN_DOCUMENT_HASH_SIZE = 32
+QUANTITY_SIZE = 8
+
+# Message limits
+MAX_DECIMALS = 9
+MAX_OUTPUT_QUANTITIES = 19
+"""Maximum number of token output quantities in a SEND message"""
+MIN_MINT_BATON_VOUT = 2
+"""The mint baton cannot be on the OP_RETURN output or on the minted tokens
+output"""
+GENESIS_NUM_CHUNKS = 10
+MINT_NUM_CHUNKS = 6
+SEND_MIN_NUM_CHUNKS = 4
+"""Lokad id, token type, transaction type and token id. The number of output
+quantities is checked separately."""
+MAX_OP_RETURN_SIZE = 223
+
+MINT_BATON_QUANTITY = -1
+"""Quantity used in WalletData to indicate a mint baton"""
+
+# Data pushed by OP_1NEGATE: -1 as a script number
+_SCRIPT_NUM_MINUS_ONE = 0x81
 
 
 def _i2b(val) -> bytes:
@@ -292,8 +328,8 @@ class Message:
 
     @property
     def token_type(self) -> int:
-        """Returns the SLP token type: one of: 1, 65, 129"""
-        return self._parseChunkToInt(self.chunks[1], 1, 2, True)
+        """Returns the SLP token type: one of the valid_token_types"""
+        return self._parseChunkToInt(self.chunks[1], 1, TOKEN_TYPE_MAX_SIZE, True)
 
     @property
     def transaction_type(self) -> str:
@@ -308,9 +344,9 @@ class Message:
     def nft_flag(self) -> str:
         """Returns one of "NFT_PARENT", "NFT_CHILD", or None if non-NFT."""
         t_type = self.token_type
-        if t_type == 65:
+        if t_type == TOKEN_TYPE_NFT1_CHILD:
             return "NFT_CHILD"
-        elif t_type == 129:
+        elif t_type == TOKEN_TYPE_NFT1_GROUP:
             return "NFT_PARENT"
         else:
             return None
@@ -348,7 +384,7 @@ class Message:
 
     @property
     def initial_token_mint_quantity(self) -> int:
-        return self._parseChunkToInt(self.chunks[9], 8, 8, True)
+        return self._parseChunkToInt(self.chunks[9], QUANTITY_SIZE, QUANTITY_SIZE, True)
 
     # -- SEND properties
     @property
@@ -369,7 +405,8 @@ class Message:
         message, i.e., the number listed as `token_output_quantity1` in the
         spec, which goes to tx output vout=1."""
         return (0,) + tuple(
-            self._parseChunkToInt(field, 8, 8, True) for field in self.chunks[4:]
+            self._parseChunkToInt(field, QUANTITY_SIZE, QUANTITY_SIZE, True)
+            for field in self.chunks[4:]
         )
 
     # -- MINT properties
@@ -379,7 +416,7 @@ class Message:
     # - mint_baton_vout is also MINT propety here (as well as a GENESIS property)
     @property
     def additional_token_quantity(self) -> int:
-        return self._parseChunkToInt(self.chunks[5], 8, 8, True)
+        return self._parseChunkToInt(self.chunks[5], QUANTITY_SIZE, QUANTITY_SIZE, True)
 
     # -- COMMIT properties
     @property
@@ -427,14 +464,14 @@ class Message:
             if op > address.OpCodes.OP_16:
                 raise OpreturnError("Non-push opcode")
             if op > address.OpCodes.OP_PUSHDATA4:
-                if op == 80:
+                if op == address.OpCodes.OP_RESERVED:
                     raise OpreturnError("Non-push opcode")
                 if not allow_op_number:
                     raise OpreturnError("OP_1NEGATE to OP_16 not allowed")
                 if op == address.OpCodes.OP_1NEGATE:
-                    data = [0x81]
+                    data = [_SCRIPT_NUM_MINUS_ONE]
                 else:  # OP_1 - OP_16
-                    data = [op - 80]
+                    data = [op - address.OpCodes.OP_RESERVED]
             if op == address.OpCodes.OP_0 and not allow_op_0:
                 raise OpreturnError("OP_0 not allowed")
             chunks.append(b"" if data is None else bytes(data))
@@ -456,9 +493,6 @@ class Message:
             raise InvalidOutputMessage("Missing token_type")
 
         # check if the token version is supported
-        # 1   = type 1
-        # 65  = type 1 as NFT child
-        # 129 = type 1 as NFT parent
         token_type = self.token_type
         if token_type not in valid_token_types:
             raise UnsupportedSlpTokenType(token_type)
@@ -475,23 +509,23 @@ class Message:
 
         # switch statement to handle different on transaction type
         if transaction_type == "GENESIS":
-            if len(self) != 10:
+            if len(self) != GENESIS_NUM_CHUNKS:
                 raise InvalidOutputMessage(
                     "GENESIS with incorrect number of parameters"
                 )
             # keep ticker, token name, document url, document hash as bytes
             # (their textual encoding is not relevant for SLP consensus)
             # but do enforce consensus length limits
-            if len(self.token_doc_hash) not in (0, 32):
+            if len(self.token_doc_hash) not in (0, TOKEN_DOCUMENT_HASH_SIZE):
                 raise InvalidOutputMessage("Token document hash is incorrect length")
 
             # decimals -- one byte in range 0-9
-            if self.decimals > 9:
+            if self.decimals > MAX_DECIMALS:
                 raise InvalidOutputMessage("Too many decimals")
 
             # handle baton for additional minting, but may be empty
             v = self.mint_baton_vout
-            if v is not None and v < 2:
+            if v is not None and v < MIN_MINT_BATON_VOUT:
                 raise InvalidOutputMessage("Mint baton cannot be on vout=0 or 1")
             elif v is not None and self.nft_flag == "NFT_CHILD":
                 raise InvalidOutputMessage(
@@ -501,9 +535,9 @@ class Message:
             # handle initial token quantity issuance
             self.initial_token_mint_quantity  # ensure parses
         elif transaction_type == "SEND":
-            if len(self) < 4:
+            if len(self) < SEND_MIN_NUM_CHUNKS:
                 raise InvalidOutputMessage("SEND with too few parameters")
-            if len(self.token_id) != 32:
+            if len(self.token_id) != TOKEN_ID_SIZE:
                 raise InvalidOutputMessage("token_id is wrong length")
             # chunks.token_id_hex  # ensure parses
 
@@ -513,21 +547,24 @@ class Message:
             # message, i.e., the number listed as `token_output_quantity1` in the
             # spec, which goes to tx output vout=1.
             token_output = self.token_output  # ensure parses
-            # maximum 19 allowed token outputs, plus 1 for the explicit [0] we inserted.
-            if len(token_output) < 2:
+            # don't count the explicit [0] we inserted.
+            num_output_quantities = len(token_output) - 1
+            if num_output_quantities < 1:
                 raise InvalidOutputMessage("Missing output amounts")
-            if len(token_output) > 20:
-                raise InvalidOutputMessage("More than 19 output amounts")
+            if num_output_quantities > MAX_OUTPUT_QUANTITIES:
+                raise InvalidOutputMessage(
+                    f"More than {MAX_OUTPUT_QUANTITIES} output amounts"
+                )
         elif transaction_type == "MINT":
             if self.nft_flag == "NFT_CHILD":
                 raise InvalidOutputMessage("Cannot have MINT with NFT_CHILD")
-            if len(self) != 6:
+            if len(self) != MINT_NUM_CHUNKS:
                 raise InvalidOutputMessage("MINT with incorrect number of parameters")
-            if len(self.token_id) != 32:
+            if len(self.token_id) != TOKEN_ID_SIZE:
                 raise InvalidOutputMessage("token_id is wrong length")
             # chunks.token_id_hex  # ensure parse
             v = self.mint_baton_vout
-            if v is not None and v < 2:
+            if v is not None and v < MIN_MINT_BATON_VOUT:
                 raise InvalidOutputMessage("Mint baton cannot be on vout=0 or 1")
             self.additional_token_quantity  # ensure parse
         elif transaction_type == "COMMIT":
@@ -554,25 +591,18 @@ class Build:
     @staticmethod
     def pushChunk(chunk: bytes) -> bytes:  # allow_op_0 = False, allow_op_number = False
         """utility for creation: use smallest push except not any of: op_0, op_1negate, op_1 to op_16"""
+        OpCodes = address.OpCodes
         length = len(chunk)
         if length == 0:
-            return b"\x4c\x00" + chunk
-        elif length < 76:
-            return bytes((length,)) + chunk
-        elif length < 256:
-            return (
-                bytes(
-                    (
-                        0x4C,
-                        length,
-                    )
-                )
-                + chunk
-            )
-        elif length < 65536:  # shouldn't happen but eh
-            return b"\x4d" + length.to_bytes(2, "little") + chunk
-        elif length < 4294967296:  # shouldn't happen but eh
-            return b"\x4e" + length.to_bytes(4, "little") + chunk
+            return _i2b(OpCodes.OP_PUSHDATA1) + _i2b(0) + chunk
+        elif length < OpCodes.OP_PUSHDATA1:
+            return _i2b(length) + chunk
+        elif length <= 0xFF:
+            return _i2b(OpCodes.OP_PUSHDATA1) + _i2b(length) + chunk
+        elif length <= 0xFFFF:  # shouldn't happen but eh
+            return _i2b(OpCodes.OP_PUSHDATA2) + length.to_bytes(2, "little") + chunk
+        elif length <= 0xFFFFFFFF:  # shouldn't happen but eh
+            return _i2b(OpCodes.OP_PUSHDATA4) + length.to_bytes(4, "little") + chunk
         else:
             raise ValueError()
 
@@ -583,9 +613,10 @@ class Build:
         for c in chunks:
             script.extend(Build.pushChunk(c))
 
-        if len(script) > 223:
+        if len(script) > MAX_OP_RETURN_SIZE:
             raise OPReturnTooLarge(
-                "OP_RETURN message too large, cannot be larger than 223 bytes"
+                "OP_RETURN message too large, cannot be larger than"
+                f" {MAX_OP_RETURN_SIZE} bytes"
             )
 
         # Note 'ScriptOutput' is our subclass in this file, not address.py ScriptOutput!
@@ -600,7 +631,7 @@ class Build:
         decimals: int,
         baton_vout: int,
         initial_token_mint_quantity: int,
-        token_type: int = 1,
+        token_type: int = TOKEN_TYPE_FUNGIBLE,
     ) -> tuple:
         """Type 1 Token GENESIS Message"""
         chunks = []
@@ -609,12 +640,12 @@ class Build:
         chunks.append(lokad_id)
 
         # token version/type
-        if token_type in (1, "SLP1"):
-            chunks.append(b"\x01")
-        elif token_type in (65, "SLP65"):
-            chunks.append(b"\x41")
-        elif token_type in (129, "SLP129"):
-            chunks.append(b"\x81")
+        if token_type in (TOKEN_TYPE_FUNGIBLE, "SLP1"):
+            chunks.append(_i2b(TOKEN_TYPE_FUNGIBLE))
+        elif token_type in (TOKEN_TYPE_NFT1_CHILD, "SLP65"):
+            chunks.append(_i2b(TOKEN_TYPE_NFT1_CHILD))
+        elif token_type in (TOKEN_TYPE_NFT1_GROUP, "SLP129"):
+            chunks.append(_i2b(TOKEN_TYPE_NFT1_GROUP))
         else:
             raise Error("Unsupported token type")
 
@@ -645,13 +676,13 @@ class Build:
             chunks.append(b"")
         else:
             dochash = bytes.fromhex(token_document_hash_hex)
-            if len(dochash) not in (0, 32):
+            if len(dochash) not in (0, TOKEN_DOCUMENT_HASH_SIZE):
                 raise SerializingError()
             chunks.append(dochash)
 
         # decimals
         decimals = int(decimals)
-        if decimals > 9 or decimals < 0:
+        if decimals > MAX_DECIMALS or decimals < 0:
             raise SerializingError()
         chunks.append(bytes((decimals,)))
 
@@ -659,12 +690,12 @@ class Build:
         if baton_vout is None:
             chunks.append(b"")
         else:
-            if baton_vout < 2:
+            if baton_vout < MIN_MINT_BATON_VOUT:
                 raise SerializingError()
             chunks.append(bytes((baton_vout,)))
 
         # init quantity
-        qb = int(initial_token_mint_quantity).to_bytes(8, "big")
+        qb = int(initial_token_mint_quantity).to_bytes(QUANTITY_SIZE, "big")
         chunks.append(qb)
 
         return Build.chunksToOpreturnOutput(chunks)
@@ -674,7 +705,7 @@ class Build:
         token_id_hex: str,
         baton_vout: int,
         token_mint_quantity: int,
-        token_type: int = 1,
+        token_type: int = TOKEN_TYPE_FUNGIBLE,
     ) -> tuple:
         """Type 1 Token MINT Message"""
         chunks = []
@@ -683,10 +714,10 @@ class Build:
         chunks.append(lokad_id)
 
         # token version/type
-        if token_type in (1, "SLP1"):
-            chunks.append(b"\x01")
-        elif token_type in (129, "SLP129"):
-            chunks.append(b"\x81")
+        if token_type in (TOKEN_TYPE_FUNGIBLE, "SLP1"):
+            chunks.append(_i2b(TOKEN_TYPE_FUNGIBLE))
+        elif token_type in (TOKEN_TYPE_NFT1_GROUP, "SLP129"):
+            chunks.append(_i2b(TOKEN_TYPE_NFT1_GROUP))
         else:
             raise Error("Unsupported token type")
 
@@ -695,7 +726,7 @@ class Build:
 
         # token id
         tokenId = bytes.fromhex(token_id_hex)
-        if len(tokenId) != 32:
+        if len(tokenId) != TOKEN_ID_SIZE:
             raise SerializingError()
         chunks.append(tokenId)
 
@@ -703,19 +734,21 @@ class Build:
         if baton_vout is None:
             chunks.append(b"")
         else:
-            if baton_vout < 2:
+            if baton_vout < MIN_MINT_BATON_VOUT:
                 raise SerializingError()
             chunks.append(bytes((baton_vout,)))
 
         # init quantity
-        qb = int(token_mint_quantity).to_bytes(8, "big")
+        qb = int(token_mint_quantity).to_bytes(QUANTITY_SIZE, "big")
         chunks.append(qb)
 
         return Build.chunksToOpreturnOutput(chunks)
 
     @staticmethod
     def SendOpReturnOutput_V1(
-        token_id_hex: str, output_qty_array: list[int], token_type: int = 1
+        token_id_hex: str,
+        output_qty_array: list[int],
+        token_type: int = TOKEN_TYPE_FUNGIBLE,
     ) -> tuple:
         """Type 1 Token SEND Message"""
         chunks = []
@@ -724,12 +757,12 @@ class Build:
         chunks.append(lokad_id)
 
         # token version/type
-        if token_type in (1, "SLP1"):
-            chunks.append(b"\x01")
-        elif token_type in (65, "SLP65"):
-            chunks.append(b"\x41")
-        elif token_type in (129, "SLP129"):
-            chunks.append(b"\x81")
+        if token_type in (TOKEN_TYPE_FUNGIBLE, "SLP1"):
+            chunks.append(_i2b(TOKEN_TYPE_FUNGIBLE))
+        elif token_type in (TOKEN_TYPE_NFT1_CHILD, "SLP65"):
+            chunks.append(_i2b(TOKEN_TYPE_NFT1_CHILD))
+        elif token_type in (TOKEN_TYPE_NFT1_GROUP, "SLP129"):
+            chunks.append(_i2b(TOKEN_TYPE_NFT1_GROUP))
         else:
             raise Error("Unsupported token type")
 
@@ -738,17 +771,19 @@ class Build:
 
         # token id
         tokenId = bytes.fromhex(token_id_hex)
-        if len(tokenId) != 32:
+        if len(tokenId) != TOKEN_ID_SIZE:
             raise SerializingError()
         chunks.append(tokenId)
 
         # output quantities
         if len(output_qty_array) < 1:
             raise SerializingError("Cannot have less than 1 SLP Token output.")
-        if len(output_qty_array) > 19:
-            raise SerializingError("Cannot have more than 19 SLP Token outputs.")
+        if len(output_qty_array) > MAX_OUTPUT_QUANTITIES:
+            raise SerializingError(
+                f"Cannot have more than {MAX_OUTPUT_QUANTITIES} SLP Token outputs."
+            )
         for qty in output_qty_array:
-            qb = int(qty).to_bytes(8, "big")
+            qb = int(qty).to_bytes(QUANTITY_SIZE, "big")
             chunks.append(qb)
 
         return Build.chunksToOpreturnOutput(chunks)
@@ -849,8 +884,8 @@ class WalletData(PrintError):
         # [address] -> set of "prevouthash:n" for that address
         self.txo_byaddr = {}
 
-        # [token_id_hex] -> dict of ["prevouthash:n"] -> qty (-1 for qty indicates
-        # minting baton)
+        # [token_id_hex] -> dict of ["prevouthash:n"] -> qty (MINT_BATON_QUANTITY
+        # for qty indicates minting baton)
         self.token_quantities = {}
 
         # ["prevouthash:n"] -> "token_id_hex"
@@ -871,7 +906,7 @@ class WalletData(PrintError):
         txo if it has a token sitting on it.  Returns None if there is no
         token for a particular txo. Takes no locks.
 
-        Note that quantity == -1 indicates a "token baton"
+        Note that quantity == MINT_BATON_QUANTITY indicates a "token baton"
         """
         token_id_hex = self.txo_token_id.get(txo)
         if token_id_hex is not None:
@@ -903,7 +938,7 @@ class WalletData(PrintError):
         return ret_class(
             txo
             for txo, qty in self.token_quantities.get(token_id_hex, {}).items()
-            if qty <= -1
+            if qty <= MINT_BATON_QUANTITY
         )
 
     # --- /GETTERS/SETTERS
@@ -1004,7 +1039,7 @@ class WalletData(PrintError):
         self._add_token_qty(token_id_hex, name, token_qty)
 
     def _add_mint_baton(self, token_id_hex, txid, n, addr) -> None:
-        self._add_txo(token_id_hex, txid, n, addr, -1)
+        self._add_txo(token_id_hex, txid, n, addr, MINT_BATON_QUANTITY)
 
     def _add_genesis_or_mint_tx(self, so, outputs, txid, tx) -> None:
         """Adds the genesis and/or mint tx and keeps track of the txo's it
