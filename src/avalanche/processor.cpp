@@ -1398,13 +1398,34 @@ void Processor::runEventLoop() {
 }
 
 void Processor::clearInvsNotWorthPolling() {
-    auto w = voteRecords.getWriteView();
-    for (auto it = w->begin(); it != w->end();) {
-        if (!isWorthPolling(it->first)) {
-            it = w->erase(it);
-        } else {
-            ++it;
+    std::vector<AnyVoteItem> items;
+    // Take the vote records read lock and release it again before calling
+    // isWorthPolling().
+    {
+        auto r = voteRecords.getReadView();
+        items.reserve(r->size());
+        for (const auto &[item, voteRecord] : r) {
+            items.push_back(item);
         }
+    }
+
+    // isWorthPolling() may acquire cs_main and/or the mempool lock.
+    std::vector<AnyVoteItem> itemsNotWorthPolling;
+    for (const auto &item : items) {
+        if (!isWorthPolling(item)) {
+            itemsNotWorthPolling.push_back(item);
+        }
+    }
+
+    if (itemsNotWorthPolling.empty()) {
+        return;
+    }
+
+    // The items might have been removed from the vote records in the meantime,
+    // in which case erase() is a no-op.
+    auto w = voteRecords.getWriteView();
+    for (const auto &item : itemsNotWorthPolling) {
+        w->erase(item);
     }
 }
 
