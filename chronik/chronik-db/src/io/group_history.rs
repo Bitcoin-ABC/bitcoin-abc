@@ -5,7 +5,10 @@
 use std::{collections::BTreeMap, marker::PhantomData, time::Instant};
 
 use abc_rust_error::Result;
-use bitcoinsuite_core::hash::{Hashed, Sha256};
+use bitcoinsuite_core::{
+    hash::{Hashed, Sha256},
+    script::Script,
+};
 use chronik_util::{log, log_no_ratelimit};
 use rocksdb::WriteBatch;
 use thiserror::Error;
@@ -13,6 +16,7 @@ use thiserror::Error;
 use crate::{
     db::{Db, CF},
     group::{tx_members_for_group, Group, GroupQuery},
+    groups::ScriptGroup,
     index_tx::IndexTx,
     io::{
         group_history::GroupHistoryError::*, merge::catch_merge_errors, TxNum,
@@ -485,7 +489,9 @@ impl<'a, G: Group> GroupHistoryWriter<'a, G> {
             ));
         }
     }
+}
 
+impl GroupHistoryWriter<'_, ScriptGroup> {
     /// Compute the script hash index
     pub fn reindex_member_hash(
         &self,
@@ -512,8 +518,18 @@ impl<'a, G: Group> GroupHistoryWriter<'a, G> {
                 return Ok(());
             }
             let (compressed_script, _num_tx_ser) = num_txs_ser?;
-            let script = decompress_script(&compressed_script)?;
-            let scripthash = Sha256::digest(&script).to_be_bytes();
+            let script =
+                Script::new(decompress_script(&compressed_script)?.into());
+            // Only index keys that are the serialization of their script. A key
+            // left by an older version (e.g. an uncompressed P2PK key for an
+            // invalid pubkey, which decompresses to another script) would
+            // otherwise take the hash of an unrelated script.
+            if self.group.ser_member(&&script).as_ref()
+                != compressed_script.as_ref()
+            {
+                continue;
+            }
+            let scripthash = Sha256::digest(script.bytecode()).to_be_bytes();
             batch.put_cf(
                 self.col.cf_member_hash.unwrap(),
                 scripthash,

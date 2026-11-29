@@ -30,7 +30,7 @@ use chronik_db::{
         BlockHeight, BlockReader, BlockStatsWriter, BlockTxs, BlockWriter,
         DbBlock, GroupHistoryMemData, GroupHistorySettings, GroupUtxoMemData,
         MetadataReader, MetadataWriter, SchemaVersion, SpentByWriter, TxEntry,
-        TxNum, TxReader, TxWriter,
+        TxNum, TxReader, TxWriter, UpgradeOutcome, UpgradeWriter,
     },
     mem::{MemData, MemDataConf, Mempool, MempoolTx},
     plugins::{PluginMeta, PluginsGroup, PluginsReader, PluginsWriter},
@@ -55,7 +55,8 @@ use crate::{
     subs_group::{TxFinalizationReason, TxMsgType},
 };
 
-const CURRENT_INDEXER_VERSION: SchemaVersion = 13;
+const CURRENT_INDEXER_VERSION: SchemaVersion = 14;
+const LAST_UPGRADABLE_VERSION: SchemaVersion = 13;
 
 /// Function ptr to decompress script scripts
 pub type DecompressScriptFn = fn(&[u8]) -> Result<Vec<u8>>;
@@ -187,10 +188,18 @@ pub enum ChronikIndexerError {
     /// Database is outdated
     #[error(
         "DB outdated: Chronik has version {CURRENT_INDEXER_VERSION}, but the \
-         database has version {0}. -reindex/-chronikreindex to reindex the \
+         database has version {0}. The last upgradable version is \
+         {LAST_UPGRADABLE_VERSION}. -reindex/-chronikreindex to reindex the \
          database to the new version."
     )]
     DatabaseOutdated(SchemaVersion),
+
+    /// The DB upgrade has been interrupted by a shutdown request
+    #[error(
+        "Chronik DB upgrade cancelled because of shutdown. It will resume on \
+         the next startup."
+    )]
+    UpgradeCancelled,
 
     /// Cannot enable token index on a DB that previously had it disabled
     #[error(
@@ -275,6 +284,7 @@ struct ChronikIndexerPathInfo {
 #[derive(Debug)]
 struct ChronikIndexerDbInfo {
     db: Db,
+    schema_version: SchemaVersion,
     needs_lokad_id_reindex: bool,
     needs_scripthash_reindex: bool,
     plugin_name_map: PluginNameMap,
@@ -313,7 +323,7 @@ impl ChronikIndexer {
 
         let db = Db::open(db_path)?;
         let is_db_empty = db.is_db_empty()?;
-        verify_schema_version(&db)?;
+        let schema_version = verify_schema_version(&db)?;
         verify_enable_token_index(&db, params.enable_token_index)?;
         let needs_lokad_id_reindex = verify_lokad_id_index(
             &db,
@@ -334,6 +344,7 @@ impl ChronikIndexer {
 
         Ok(ChronikIndexerDbInfo {
             db,
+            schema_version,
             needs_lokad_id_reindex,
             needs_scripthash_reindex,
             plugin_name_map,
@@ -349,6 +360,17 @@ impl ChronikIndexer {
         let db_info = ChronikIndexer::prepare_db(&params, &path_info.db_path)?;
 
         let script_group = ScriptGroup::new(params.is_fully_valid_pubkey_fn);
+        upgrade_db_if_needed(
+            &db_info.db,
+            &node,
+            db_info.schema_version,
+            &script_group,
+            // If the scripthash index needs a reindex, it will be wiped and
+            // rebuilt from the upgraded script index afterwards.
+            params.enable_scripthash_index && !db_info.needs_scripthash_reindex,
+            params.decompress_script_fn,
+        )?;
+
         let mempool = Mempool::new(
             script_group.clone(),
             params.enable_token_index,
@@ -1309,11 +1331,11 @@ impl ChronikIndexer {
     }
 }
 
-fn verify_schema_version(db: &Db) -> Result<()> {
+fn verify_schema_version(db: &Db) -> Result<SchemaVersion> {
     let metadata_reader = MetadataReader::new(db)?;
     let metadata_writer = MetadataWriter::new(db)?;
     let is_empty = db.is_db_empty()?;
-    match metadata_reader
+    let schema_version = match metadata_reader
         .schema_version()
         .wrap_err(CorruptedSchemaVersion)?
     {
@@ -1322,13 +1344,14 @@ fn verify_schema_version(db: &Db) -> Result<()> {
             if schema_version > CURRENT_INDEXER_VERSION {
                 return Err(ChronikOutdated(schema_version).into());
             }
-            if schema_version < CURRENT_INDEXER_VERSION {
+            if schema_version < LAST_UPGRADABLE_VERSION {
                 return Err(DatabaseOutdated(schema_version).into());
             }
             log!(
                 "Chronik has version {CURRENT_INDEXER_VERSION}, DB has \
                  version {schema_version}\n"
             );
+            schema_version
         }
         None => {
             if !is_empty {
@@ -1342,8 +1365,61 @@ fn verify_schema_version(db: &Db) -> Result<()> {
                 "Chronik has version {CURRENT_INDEXER_VERSION}, initialized \
                  DB with that version\n"
             );
+            CURRENT_INDEXER_VERSION
         }
     };
+    Ok(schema_version)
+}
+
+fn upgrade_db_if_needed(
+    db: &Db,
+    node: &Node,
+    schema_version: SchemaVersion,
+    script_group: &ScriptGroup,
+    is_scripthash_index_enabled: bool,
+    decompress_script: DecompressScriptFn,
+) -> Result<()> {
+    // DB has version 13, upgrade to 14
+    if schema_version == 13 {
+        upgrade_13_to_14(
+            db,
+            script_group,
+            |file_num, data_pos, undo_pos| {
+                Ok(Tx::from(node.bridge.load_tx(file_num, data_pos, undo_pos)?))
+            },
+            decompress_script,
+            is_scripthash_index_enabled,
+            || node.bridge.shutdown_requested(),
+        )?;
+    }
+    Ok(())
+}
+
+fn upgrade_13_to_14(
+    db: &Db,
+    script_group: &ScriptGroup,
+    load_tx: impl Fn(u32, u32, u32) -> Result<Tx>,
+    decompress_script: impl Fn(&[u8]) -> Result<Vec<u8>>,
+    is_scripthash_index_enabled: bool,
+    shutdown_requested: impl Fn() -> bool,
+) -> Result<()> {
+    log!("Upgrading Chronik DB from version 13 to 14...\n");
+    let mut batch = WriteBatch::default();
+    let outcome = UpgradeWriter::new(db)?.recompress_invalid_p2pk_scripts(
+        &mut batch,
+        script_group,
+        load_tx,
+        decompress_script,
+        is_scripthash_index_enabled,
+        shutdown_requested,
+    )?;
+    if outcome == UpgradeOutcome::Cancelled {
+        return Err(UpgradeCancelled.into());
+    }
+    // Write the fix and the new version atomically
+    MetadataWriter::new(db)?.update_schema_version(&mut batch, 14)?;
+    db.write_batch(batch)?;
+    log!("Successfully upgraded Chronik DB from version 13 to 14.\n");
     Ok(())
 }
 
@@ -1647,7 +1723,7 @@ mod tests {
 
     use crate::indexer::{
         update_plugins_index, ChronikIndexer, ChronikIndexerError,
-        ChronikIndexerParams, CURRENT_INDEXER_VERSION,
+        ChronikIndexerParams, CURRENT_INDEXER_VERSION, LAST_UPGRADABLE_VERSION,
     };
 
     /// A mock "decompression" that just prefixes with "DECOMPRESS:".
@@ -1740,13 +1816,13 @@ mod tests {
             ChronikIndexerError::DatabaseOutdated(0),
         );
 
-        // Override DB schema version to CURRENT_INDEXER_VERSION - 1
+        // Override DB schema version to LAST_UPGRADABLE_VERSION - 1
         {
             let db = Db::open(&chronik_path)?;
             let mut batch = WriteBatch::default();
             MetadataWriter::new(&db)?.update_schema_version(
                 &mut batch,
-                CURRENT_INDEXER_VERSION - 1,
+                LAST_UPGRADABLE_VERSION - 1,
             )?;
             db.write_batch(batch)?;
         }
@@ -1755,8 +1831,19 @@ mod tests {
             ChronikIndexer::prepare_db(&params, &chronik_path)
                 .unwrap_err()
                 .downcast::<ChronikIndexerError>()?,
-            ChronikIndexerError::DatabaseOutdated(CURRENT_INDEXER_VERSION - 1),
+            ChronikIndexerError::DatabaseOutdated(LAST_UPGRADABLE_VERSION - 1),
         );
+
+        // Override DB schema version to LAST_UPGRADABLE_VERSION
+        {
+            let db = Db::open(&chronik_path)?;
+            let mut batch = WriteBatch::default();
+            MetadataWriter::new(&db)?
+                .update_schema_version(&mut batch, LAST_UPGRADABLE_VERSION)?;
+            db.write_batch(batch)?;
+        }
+        // -> DB can be upgraded
+        ChronikIndexer::prepare_db(&params, &chronik_path)?;
 
         // Override DB schema version to CURRENT_INDEXER_VERSION + 1
         {

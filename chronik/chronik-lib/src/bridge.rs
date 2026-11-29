@@ -30,7 +30,9 @@ use chronik_http::server::{
 use chronik_http::subscription_limits::SubscriptionLimiter;
 use chronik_http::tasks::ChronikTasks;
 use chronik_indexer::{
-    indexer::{ChronikIndexer, ChronikIndexerParams, Node},
+    indexer::{
+        ChronikIndexer, ChronikIndexerError, ChronikIndexerParams, Node,
+    },
     pause::Pause,
 };
 use chronik_plugin::{context::PluginContext, params::PluginParams};
@@ -110,7 +112,7 @@ fn try_setup_chronik(
     let bridge = chronik_bridge::ffi::make_bridge(node_context);
     let node = Arc::new(Node { bridge });
     let (pause, pause_notify) = Pause::new_pair(params.is_pause_allowed);
-    let mut indexer = ChronikIndexer::setup(
+    let indexer = ChronikIndexer::setup(
         ChronikIndexerParams {
             datadir_net: params.datadir_net.into(),
             wipe_db: params.wipe_db,
@@ -130,7 +132,19 @@ fn try_setup_chronik(
             is_fully_valid_pubkey_fn: is_fully_valid_pubkey,
         },
         node.clone(),
-    )?;
+    );
+    let mut indexer = match indexer {
+        Ok(indexer) => indexer,
+        // Shutdown requested during the DB upgrade, don't setup Chronik.
+        Err(report)
+            if report.downcast_ref::<ChronikIndexerError>()
+                == Some(&ChronikIndexerError::UpgradeCancelled) =>
+        {
+            log!("{report}\n");
+            return Ok(());
+        }
+        Err(report) => return Err(report),
+    };
     indexer.resync_indexer(node.as_ref())?;
     if node.bridge.shutdown_requested() {
         // Don't setup Chronik if the user requested shutdown during resync
