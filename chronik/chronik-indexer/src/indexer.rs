@@ -16,9 +16,10 @@ use chronik_bridge::{ffi, util::expect_unique_ptr};
 use chronik_db::{
     db::{Db, WriteBatch},
     groups::{
-        LokadIdGroup, LokadIdHistoryReader, LokadIdHistoryWriter, ScriptGroup,
-        ScriptHistoryWriter, ScriptUtxoWriter, TokenIdGroup, TokenIdGroupAux,
-        TokenIdHistoryWriter, TokenIdUtxoWriter,
+        IsFullyValidPubKeyFn, LokadIdGroup, LokadIdHistoryReader,
+        LokadIdHistoryWriter, ScriptGroup, ScriptHistoryWriter,
+        ScriptUtxoWriter, TokenIdGroup, TokenIdGroupAux, TokenIdHistoryWriter,
+        TokenIdUtxoWriter,
     },
     index_tx::{
         prepare_indexed_txs_cached, PrepareUpdateMode, TxNumCacheSettings,
@@ -82,6 +83,8 @@ pub struct ChronikIndexerParams {
     pub script_history: GroupHistorySettings,
     /// Function to decompress scripts
     pub decompress_script_fn: DecompressScriptFn,
+    /// Function to check whether an uncompressed pubkey is fully valid
+    pub is_fully_valid_pubkey_fn: IsFullyValidPubKeyFn,
 }
 
 /// Struct for indexing blocks and txs. Maintains db handles and mempool.
@@ -321,6 +324,7 @@ impl ChronikIndexer {
             &db,
             is_db_empty,
             params.enable_scripthash_index,
+            ScriptGroup::new(params.is_fully_valid_pubkey_fn),
         )?;
         let plugin_name_map = update_plugins_index(
             &db,
@@ -344,8 +348,9 @@ impl ChronikIndexer {
         let path_info = ChronikIndexer::prepare_db_folder(&params)?;
         let db_info = ChronikIndexer::prepare_db(&params, &path_info.db_path)?;
 
+        let script_group = ScriptGroup::new(params.is_fully_valid_pubkey_fn);
         let mempool = Mempool::new(
-            ScriptGroup,
+            script_group.clone(),
             params.enable_token_index,
             params.enable_lokad_id_index,
         );
@@ -358,9 +363,9 @@ impl ChronikIndexer {
             node,
             mempool,
             mem_data,
-            script_group: ScriptGroup,
+            script_group: script_group.clone(),
             avalanche: Avalanche::default(),
-            subs: Arc::new(RwLock::new(Subs::new(ScriptGroup))),
+            subs: Arc::new(RwLock::new(Subs::new(script_group))),
             perf_path: params.enable_perf_stats.then_some(path_info.perf_path),
             is_token_index_enabled: params.enable_token_index,
             is_lokad_id_index_enabled: params.enable_lokad_id_index,
@@ -555,7 +560,7 @@ impl ChronikIndexer {
 
     fn reindex_scripthash_index(&mut self, node: &Node) -> Result<()> {
         let script_history_writer =
-            ScriptHistoryWriter::new(&self.db, ScriptGroup)?;
+            ScriptHistoryWriter::new(&self.db, self.script_group.clone())?;
         let metadata_writer = MetadataWriter::new(&self.db)?;
 
         // First, wipe the scripthash index
@@ -1413,10 +1418,11 @@ fn verify_scripthash_index(
     db: &Db,
     is_db_empty: bool,
     enable: bool,
+    script_group: ScriptGroup,
 ) -> Result<bool> {
     let metadata_reader = MetadataReader::new(db)?;
     let metadata_writer = MetadataWriter::new(db)?;
-    let script_history_writer = ScriptHistoryWriter::new(db, ScriptGroup)?;
+    let script_history_writer = ScriptHistoryWriter::new(db, script_group)?;
     let is_enabled_db = metadata_reader
         .is_scripthash_index_enabled()?
         .unwrap_or(false);
@@ -1664,6 +1670,7 @@ mod tests {
             plugin_ctx: Default::default(),
             script_history: Default::default(),
             decompress_script_fn: mock_decompress,
+            is_fully_valid_pubkey_fn: |_| true,
         };
         // regtest folder doesn't exist yet -> error
         assert_eq!(
@@ -1701,6 +1708,7 @@ mod tests {
             plugin_ctx: Default::default(),
             script_history: Default::default(),
             decompress_script_fn: mock_decompress,
+            is_fully_valid_pubkey_fn: |_| true,
         };
 
         // Setting up DB first time sets the schema version

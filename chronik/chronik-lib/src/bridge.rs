@@ -14,6 +14,7 @@ use std::{
 use abc_rust_error::Result;
 use bitcoinsuite_core::{
     net::Net,
+    script::UncompressedPubKey,
     tx::{Tx, TxId},
 };
 use chronik_bridge::ffi::init_error;
@@ -126,6 +127,7 @@ fn try_setup_chronik(
                 is_member_hash_index_enabled: params.enable_scripthash_index,
             },
             decompress_script_fn: decompress_script,
+            is_fully_valid_pubkey_fn: is_fully_valid_pubkey,
         },
         node.clone(),
     )?;
@@ -290,6 +292,10 @@ fn parse_socket_addr_protocol(
 
 fn decompress_script(script: &[u8]) -> Result<Vec<u8>> {
     Ok(chronik_bridge::ffi::decompress_script(script)?)
+}
+
+fn is_fully_valid_pubkey(pubkey: &UncompressedPubKey) -> bool {
+    chronik_bridge::ffi::is_fully_valid_pubkey(pubkey.as_slice())
 }
 
 /// Contains all db, runtime, tpc, etc. handles needed by Chronik.

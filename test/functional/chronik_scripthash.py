@@ -19,7 +19,7 @@ from test_framework.blocktools import (
 from test_framework.hash import hex_be_sha256
 from test_framework.messages import XEC, CTransaction, FromHex, ToHex
 from test_framework.p2p import P2PDataStore
-from test_framework.script import CScript
+from test_framework.script import OP_CHECKSIG, CScript
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import assert_equal
 from test_framework.wallet import MiniWallet, MiniWalletMode
@@ -49,6 +49,7 @@ class ChronikScriptHashTest(BitcoinTestFramework):
         self.test_invalid_requests()
         self.test_valid_requests()
         self.test_conflicts()
+        self.test_uncompressed_p2pk()
         self.test_wipe_index()
 
     def test_invalid_requests(self):
@@ -420,6 +421,56 @@ class ChronikScriptHashTest(BitcoinTestFramework):
         # There is no transaction left for this script.
         assert_blank_history(scripthash_hex2)
 
+    def test_uncompressed_p2pk(self):
+        self.log.info("Uncompressed P2PK with an invalid pubkey")
+        # Same x and same parity of y as the genesis pubkey, but invalid
+        pk = bytes.fromhex(GENESIS_CB_PK)
+        self.invalid_pk = pk[:-1] + bytes([pk[-1] ^ 0x02])
+        script = CScript([self.invalid_pk, OP_CHECKSIG])
+        self.invalid_pk_outpoint = self.op_true_wallet.send_to(
+            from_node=self.node, scriptPubKey=script, amount=1000
+        )
+        self.check_uncompressed_p2pk(block_height=-1)
+
+        self.generatetoaddress(self.node, 1, ADDRESS_ECREG_P2SH_OP_TRUE)
+        self.invalid_pk_height = self.node.getblockcount()
+        self.check_uncompressed_p2pk(block_height=self.invalid_pk_height)
+
+    def check_uncompressed_p2pk(self, block_height):
+        from test_framework.chronik.client import pb
+
+        assert_equal(
+            [
+                tx.txid
+                for tx in self.chronik.script("p2pk", GENESIS_CB_PK).history().ok().txs
+            ],
+            [bytes.fromhex(GENESIS_CB_TXID)[::-1]],
+        )
+        script = CScript([self.invalid_pk, OP_CHECKSIG])
+        txid, out_idx = self.invalid_pk_outpoint
+        for script_type, payload in [
+            ("p2pk", self.invalid_pk.hex()),
+            ("other", script.hex()),
+            ("scripthash", hex_be_sha256(script)),
+        ]:
+            history = self.chronik.script(script_type, payload).history().ok()
+            assert_equal([tx.txid for tx in history.txs], [bytes.fromhex(txid)[::-1]])
+            assert_equal(
+                self.chronik.script(script_type, payload).utxos().ok(),
+                pb.ScriptUtxos(
+                    script=bytes(script),
+                    utxos=[
+                        pb.ScriptUtxo(
+                            outpoint=pb.OutPoint(
+                                txid=bytes.fromhex(txid)[::-1], out_idx=out_idx
+                            ),
+                            block_height=block_height,
+                            sats=1000,
+                        )
+                    ],
+                ),
+            )
+
     def test_wipe_index(self):
         self.log.info("Restarting with chronikscripthashindex=0 wipes the index")
         with self.node.assert_debug_log(
@@ -451,6 +502,7 @@ class ChronikScriptHashTest(BitcoinTestFramework):
             .confirmed_txs()
             .ok(),
         )
+        self.check_uncompressed_p2pk(block_height=self.invalid_pk_height)
 
 
 if __name__ == "__main__":

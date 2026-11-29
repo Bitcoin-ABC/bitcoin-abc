@@ -4,7 +4,10 @@
 
 use bitcoinsuite_core::{
     hash::{Hashed, Sha256},
-    script::{compress_script_variant, Script},
+    script::{
+        compress_script_variant, PubKeyVariant, Script, ScriptVariant,
+        UncompressedPubKey,
+    },
     tx::Tx,
 };
 use bytes::Bytes;
@@ -35,9 +38,25 @@ pub type ScriptUtxoWriter<'a> = GroupUtxoWriter<'a, ScriptGroup>;
 /// Read the UTXOs of scripts in the DB
 pub type ScriptUtxoReader<'a> = GroupUtxoReader<'a, ScriptGroup>;
 
+/// Function to check whether an uncompressed pubkey is valid, i.e. on the
+/// secp256k1 curve. Should be `CPubKey::IsFullyValid` from the node.
+pub type IsFullyValidPubKeyFn = fn(&UncompressedPubKey) -> bool;
+
 /// Group txs by input/output scripts.
 #[derive(Clone, Debug)]
-pub struct ScriptGroup;
+pub struct ScriptGroup {
+    is_fully_valid_pubkey: IsFullyValidPubKeyFn,
+}
+
+impl ScriptGroup {
+    /// Create a new [`ScriptGroup`], using the given function to check
+    /// uncompressed pubkeys before compressing P2PK scripts.
+    pub fn new(is_fully_valid_pubkey: IsFullyValidPubKeyFn) -> Self {
+        ScriptGroup {
+            is_fully_valid_pubkey,
+        }
+    }
+}
 
 /// Iterator over the scripts of a tx
 #[derive(Debug)]
@@ -107,7 +126,18 @@ impl Group for ScriptGroup {
     }
 
     fn ser_member(&self, member: &Self::Member<'_>) -> Self::MemberSer {
-        compress_script_variant(&member.variant())
+        match member.variant() {
+            // Like IsToPubKey in src/compressor.cpp, only compress uncompressed
+            // pubkeys if they are fully valid, otherwise store the full script.
+            ScriptVariant::P2PK(PubKeyVariant::Uncompressed(pubkey))
+                if !(self.is_fully_valid_pubkey)(&pubkey) =>
+            {
+                compress_script_variant(&ScriptVariant::Other(
+                    (*member).clone(),
+                ))
+            }
+            variant => compress_script_variant(&variant),
+        }
     }
 
     fn is_hash_member_supported(&self) -> bool {
@@ -137,7 +167,7 @@ impl Group for ScriptGroup {
 #[cfg(test)]
 mod tests {
     use bitcoinsuite_core::{
-        script::Script,
+        script::{compress_script_variant, Script, UncompressedPubKey},
         tx::{Coin, Tx, TxId, TxInput, TxMut, TxOutput},
     };
 
@@ -148,7 +178,7 @@ mod tests {
 
     #[test]
     fn test_script_group() {
-        let script_group = ScriptGroup;
+        let script_group = ScriptGroup::new(|_| true);
         let tx = Tx::with_txid(
             TxId::from([0; 32]),
             TxMut {
@@ -239,6 +269,44 @@ mod tests {
         assert_eq!(
             script_group.ser_member(&&make_script(vec![0x53])),
             [[0x07].as_ref(), &[0x53]].concat(),
+        );
+    }
+
+    #[test]
+    fn test_script_group_ser_member_uncompressed_p2pk() {
+        // Only the pubkey with 0x01 bytes is considered valid
+        let script_group =
+            ScriptGroup::new(|pubkey| pubkey.0[1..] == [0x01; 64]);
+        let p2pk = |byte: u8| {
+            let mut pubkey = [byte; 65];
+            pubkey[0] = 0x04;
+            Script::p2pk_uncompressed(&UncompressedPubKey(pubkey))
+        };
+
+        // Valid pubkey: compressed to 0x04/0x05 || x, like in C++
+        let valid = p2pk(0x01);
+        assert_eq!(
+            script_group.ser_member(&&valid),
+            [[0x05].as_ref(), &[0x01; 32]].concat(),
+        );
+
+        // Invalid pubkey: stored as the raw script, like in C++
+        let mut invalid = valid.bytecode().to_vec();
+        invalid[65] ^= 0x02;
+        let invalid = Script::new(invalid.into());
+        assert_eq!(
+            script_group.ser_member(&&invalid),
+            [[67 + 6].as_ref(), invalid.bytecode().as_ref()].concat(),
+        );
+        assert_ne!(
+            script_group.ser_member(&&invalid),
+            script_group.ser_member(&&valid),
+        );
+        // ... which is different from what compress_script_variant does with
+        // the prefix-only variant
+        assert_eq!(
+            compress_script_variant(&invalid.variant()),
+            script_group.ser_member(&&valid),
         );
     }
 }

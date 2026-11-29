@@ -547,6 +547,10 @@ rust::Vec<uint8_t> decompress_script(rust::Slice<const uint8_t> compressed) {
     return chronik::util::ToRustVec<uint8_t>(script);
 }
 
+bool is_fully_valid_pubkey(rust::Slice<const uint8_t> pubkey) {
+    return CPubKey(Span{pubkey.data(), pubkey.size()}).IsFullyValid();
+}
+
 int64_t calc_fee(int32_t num_bytes, int64_t sats_fee_per_kb) {
     return CFeeRate(sats_fee_per_kb * SATOSHI).GetFee(num_bytes) / SATOSHI;
 }

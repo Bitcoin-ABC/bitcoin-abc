@@ -372,6 +372,9 @@ mod ffi_inner {
         /// Decompress the given script using `ScriptCompression`.
         fn decompress_script(compressed: &[u8]) -> Result<Vec<u8>>;
 
+        /// Whether the pubkey is valid according to `CPubKey::IsFullyValid`.
+        fn is_fully_valid_pubkey(pubkey: &[u8]) -> bool;
+
         /// Calc the fee in satoshis for the given tx size in bytes.
         fn calc_fee(num_bytes: i32, sats_fee_per_kb: i64) -> i64;
 
