@@ -309,7 +309,7 @@ void BlockAssembler::addTxs(const CTxMemPool &mempool) {
             return *mi++;
         }
 
-        auto &entry = backlog.front();
+        CTxMemPoolEntryRef entry = std::move(backlog.front());
         backlog.pop();
 
         isFromBacklog = true;
