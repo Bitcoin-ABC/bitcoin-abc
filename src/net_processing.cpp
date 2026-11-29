@@ -1579,7 +1579,7 @@ private:
      */
     uint32_t GetAvalancheVoteForTx(const avalanche::Processor &avalanche,
                                    const TxId &id)
-        EXCLUSIVE_LOCKS_REQUIRED(!m_mempool.cs, m_tx_download_mutex);
+        EXCLUSIVE_LOCKS_REQUIRED(!cs_main, !m_tx_download_mutex, !m_mempool.cs);
 
     /**
      * Checks if address relay is permitted with peer. If needed, initializes
@@ -4511,16 +4511,20 @@ PeerManagerImpl::GetAvalancheVoteForBlock(const BlockHash &hash) const {
 uint32_t
 PeerManagerImpl::GetAvalancheVoteForTx(const avalanche::Processor &avalanche,
                                        const TxId &id) {
-    AssertLockHeld(m_tx_download_mutex);
+    AssertLockNotHeld(cs_main);
+    AssertLockNotHeld(m_tx_download_mutex);
     AssertLockNotHeld(m_mempool.cs);
-    // Recently confirmed
-    if (m_txdownloadman.RecentConfirmedTransactionsFilter().contains(id)) {
-        return 0;
-    }
 
     CTransactionRef mempool_tx;
     {
-        // Invalid tx. m_recent_rejects needs cs_main
+        LOCK(m_tx_download_mutex);
+
+        // Recently confirmed
+        if (m_txdownloadman.RecentConfirmedTransactionsFilter().contains(id)) {
+            return 0;
+        }
+
+        // Invalid tx
         if (m_txdownloadman.RecentRejectsFilter().contains(id)) {
             return 1;
         }
@@ -4551,10 +4555,10 @@ PeerManagerImpl::GetAvalancheVoteForTx(const avalanche::Processor &avalanche,
                 return -2;
             }
         }
-    } // release mempool.cs
+    } // release m_tx_download_mutex and m_mempool.cs
 
     // isPolled() access the vote records, and should be accessed with cs_main
-    // released.
+    // and m_tx_download_mutex released.
     // If the tx is in the mempool...
     if (mempool_tx) {
         // ... and in the polled list
@@ -6390,9 +6394,8 @@ void PeerManagerImpl::ProcessMessage(
             switch (inv.type) {
                 case MSG_TX: {
                     if (fPreconsensus) {
-                        vote = WITH_LOCK(m_tx_download_mutex,
-                                         return GetAvalancheVoteForTx(
-                                             *m_avalanche, TxId(inv.hash)));
+                        vote =
+                            GetAvalancheVoteForTx(*m_avalanche, TxId(inv.hash));
                     }
                 } break;
                 case MSG_BLOCK: {
