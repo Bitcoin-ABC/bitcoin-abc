@@ -138,7 +138,6 @@ class TestRPCOffline(ElectrumABCTestCase):
             },
         )
         assert result["complete"] is True
-        assert result["final"] is True
         # serialize always creates a version 2 transaction, everything else is the
         # same
         assert result["hex"] == "02" + P2PKH_TX_HEX[2:]

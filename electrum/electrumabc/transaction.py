@@ -1024,7 +1024,6 @@ class Transaction:
     class AsDict(TypedDict):
         hex: str
         complete: bool
-        final: bool
 
     def __str__(self) -> str:
         if self.raw is None:
@@ -1582,11 +1581,6 @@ class Transaction:
             txin.update_pubkey(pubkey, j)
         return txin
 
-    def is_final(self) -> bool:
-        return not any(
-            txin.sequence < DEFAULT_TXIN_SEQUENCE for txin in self.txinputs()
-        )
-
     def as_dict(self) -> Transaction.AsDict:
         if self.raw is None:
             self.raw = self.serialize()
@@ -1595,7 +1589,6 @@ class Transaction:
             {
                 "hex": self.raw.hex(),
                 "complete": self.is_complete(),
-                "final": self.is_final(),
             }
         )
 

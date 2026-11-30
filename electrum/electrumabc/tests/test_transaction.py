@@ -162,9 +162,7 @@ class TestTransaction(unittest.TestCase):
         tx.deserialize()
         self._assert_expected_tx_dict(tx, expected)
 
-        self.assertEqual(
-            tx.as_dict(), {"hex": unsigned_blob, "complete": False, "final": True}
-        )
+        self.assertEqual(tx.as_dict(), {"hex": unsigned_blob, "complete": False})
         self.assertEqual(
             [(o.destination, o.value) for o in tx.outputs()],
             [(Address.from_string("1MYXdf4moacvaEKZ57ozerpJ3t9xSeN6LK"), 20112408)],
@@ -265,9 +263,7 @@ class TestTransaction(unittest.TestCase):
         tx = transaction.Transaction(bytes.fromhex(signed_blob))
         tx.deserialize()
         self._assert_expected_tx_dict(tx, expected)
-        self.assertEqual(
-            tx.as_dict(), {"hex": signed_blob, "complete": True, "final": True}
-        )
+        self.assertEqual(tx.as_dict(), {"hex": signed_blob, "complete": True})
 
         self.assertEqual(tx.serialize().hex(), signed_blob)
 
@@ -322,9 +318,7 @@ class TestTransaction(unittest.TestCase):
         tx.deserialize()
         self._assert_expected_tx_dict(tx, expected)
 
-        self.assertEqual(
-            tx.as_dict(), {"hex": nonmin_blob, "complete": True, "final": True}
-        )
+        self.assertEqual(tx.as_dict(), {"hex": nonmin_blob, "complete": True})
 
         self.assertEqual(tx.serialize().hex(), nonmin_blob)
 
