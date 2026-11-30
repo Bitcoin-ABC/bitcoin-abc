@@ -79,46 +79,53 @@ export const prepareBuyableOffers = (
     const rendered: PartialOffer[] = [];
     for (const offer of activeOffers) {
         const activeOffer = offer as PartialOffer;
-        const maxOfferTokens = activeOffer.token.atoms;
-        const minOfferTokens = activeOffer.variant.params.minAcceptedAtoms();
-        const isMakerThisOffer =
-            walletPkHex === toHex(activeOffer.variant.params.makerPk);
-        // Always set the flag so later filters never see undefined. Drop
-        // unacceptable offers from other makers; keep our own so the user can
-        // still see (and cancel) a broken listing.
-        activeOffer.isUnacceptable = minOfferTokens > maxOfferTokens;
-        if (activeOffer.isUnacceptable && !isMakerThisOffer) {
+        try {
+            const maxOfferTokens = activeOffer.token.atoms;
+            const minOfferTokens =
+                activeOffer.variant.params.minAcceptedAtoms();
+            const isMakerThisOffer =
+                walletPkHex === toHex(activeOffer.variant.params.makerPk);
+            // Always set the flag so later filters never see undefined. Drop
+            // unacceptable offers from other makers; keep our own so the user can
+            // still see (and cancel) a broken listing.
+            activeOffer.isUnacceptable = minOfferTokens > maxOfferTokens;
+            if (activeOffer.isUnacceptable && !isMakerThisOffer) {
+                continue;
+            }
+
+            const askedSats = activeOffer.askedSats(maxOfferTokens);
+            const makerPkHex = toHex(activeOffer.variant.params.makerPk);
+            // XECX: buyers only see the official minter's offers (any price);
+            // makers still see their own (cancel path).
+            if (
+                tokenId === appConfig.vipTokens.xecx.tokenId &&
+                !isMakerThisOffer &&
+                makerPkHex !== XECX_MINTER_PK_HEX
+            ) {
+                continue;
+            }
+            // FIRMA: buyers only see the official minter's offers; makers still
+            // see their own.
+            if (
+                tokenId === FIRMA.tokenId &&
+                !isMakerThisOffer &&
+                makerPkHex !== FIRMA_MINTER_PK_HEX
+            ) {
+                continue;
+            }
+
+            activeOffer.isUnaffordable =
+                activeOffer.askedSats(minOfferTokens) > balanceSats &&
+                !isMakerThisOffer;
+
+            activeOffer.spotPriceNanoSatsPerTokenSat =
+                (askedSats * BigInt(1e9)) / maxOfferTokens;
+            rendered.push(activeOffer);
+        } catch {
+            // Out-of-domain terms (for example a zero divisor) throw in
+            // minAcceptedAtoms / askedSats. Skip that offer.
             continue;
         }
-
-        const askedSats = activeOffer.askedSats(maxOfferTokens);
-        const makerPkHex = toHex(activeOffer.variant.params.makerPk);
-        // XECX: buyers only see the official minter's offers (any price);
-        // makers still see their own (cancel path).
-        if (
-            tokenId === appConfig.vipTokens.xecx.tokenId &&
-            !isMakerThisOffer &&
-            makerPkHex !== XECX_MINTER_PK_HEX
-        ) {
-            continue;
-        }
-        // FIRMA: buyers only see the official minter's offers; makers still
-        // see their own.
-        if (
-            tokenId === FIRMA.tokenId &&
-            !isMakerThisOffer &&
-            makerPkHex !== FIRMA_MINTER_PK_HEX
-        ) {
-            continue;
-        }
-
-        activeOffer.isUnaffordable =
-            activeOffer.askedSats(minOfferTokens) > balanceSats &&
-            !isMakerThisOffer;
-
-        activeOffer.spotPriceNanoSatsPerTokenSat =
-            (askedSats * BigInt(1e9)) / maxOfferTokens;
-        rendered.push(activeOffer);
     }
 
     rendered.sort((a, b) => {

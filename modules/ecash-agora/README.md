@@ -132,6 +132,20 @@ The plugins Docker image does not refresh an existing copy. `contrib/docker/chro
 
 After restart, `debug.log` includes `Loaded plugin agora.AgoraPlugin (version 0.1.0)`.
 
+## Marketplace gotchas
+
+The plugin groups an offer so it can be looked up. A marketplace still has to apply the checks below. They are properties of offers you can receive, including offers this library would not create.
+
+### Partial parameters can make price math throw
+
+A partial can be indexed when its covenant script builds, and still be unusable as a priced offer.
+
+`Agora` skips these while parsing a group, before price math runs: a zero atom amount, a zero minimum, a mint baton, a truncation count outside the range the script evaluates, a scaled value above the signed script-integer maximum (`2^63 - 1`), and a redeem script longer than 520 bytes. A mint baton is dropped here. The price helpers never see that flag.
+
+`minAcceptedAtoms()` and `askedSats()` throw when a scale factor or sats-per-token divisor is below 1 (a zero divisor is `RangeError: Division by zero`). If the caller is pricing a whole group, that one offer blanks the book. Skip it and keep the others. Cashtab `prepareBuyableOffers` also skips an offer whose price math throws.
+
+The plugin still indexes these outputs. This is a reader-side check, not a change to Agora groups.
+
 ## Development
 
 ### Running the integration tests locally

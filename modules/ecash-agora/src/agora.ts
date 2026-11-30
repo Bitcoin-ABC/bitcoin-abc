@@ -69,6 +69,10 @@ const PUBKEY_PREFIX = toHex(strToBytes('P'));
 const FUNGIBLE_TOKEN_ID_PREFIX = toHex(strToBytes('F'));
 const GROUP_TOKEN_ID_PREFIX = toHex(strToBytes('G'));
 const PLUGIN_NAME = 'agora';
+/** Largest positive integer Script arithmetic can evaluate (sign bit unused). */
+const MAX_SCRIPT_INT = (1n << 63n) - 1n;
+/** A redeem script is one script element, which cannot exceed 520 bytes. */
+const MAX_REDEEM_SCRIPT_BYTES = 520;
 
 const ONESHOT_HEX = toHex(strToBytes(AgoraOneshot.COVENANT_VARIANT));
 const PARTIAL_HEX = toHex(strToBytes(AgoraPartial.COVENANT_VARIANT));
@@ -1469,7 +1473,8 @@ export class Agora {
             return undefined;
         }
 
-        // Plugin gives us the offer data in this form
+        // Plugin gives us the offer data in this form. A short or outdated
+        // shape is not an offer; skip it instead of failing the group.
         const [
             _,
             numAtomsTruncBytesHex,
@@ -1480,24 +1485,78 @@ export class Agora {
             enforcedLockTimeHex,
         ] = plugin.data;
 
-        if (enforcedLockTimeHex === undefined) {
-            throw new Error('Outdated plugin');
+        let numAtomsTruncBytes: number;
+        let numSatsTruncBytes: number;
+        let atomsScaleFactor: bigint;
+        let scaledTruncAtomsPerTruncSat: bigint;
+        let minAcceptedScaledTruncAtoms: bigint;
+        let enforcedLockTime: number;
+        try {
+            const atomsTrunc = fromHex(numAtomsTruncBytesHex);
+            const satsTrunc = fromHex(numSatsTruncBytesHex);
+            if (atomsTrunc.length < 1 || satsTrunc.length < 1) {
+                return undefined;
+            }
+            numAtomsTruncBytes = atomsTrunc[0];
+            numSatsTruncBytes = satsTrunc[0];
+            atomsScaleFactor = new Bytes(
+                fromHex(atomsScaleFactorHex),
+            ).readU64();
+            scaledTruncAtomsPerTruncSat = new Bytes(
+                fromHex(scaledTruncAtomsPerTruncSatHex),
+            ).readU64();
+            minAcceptedScaledTruncAtoms = new Bytes(
+                fromHex(minAcceptedScaledTruncAtomsHex),
+            ).readU64();
+            enforcedLockTime = new Bytes(
+                fromHex(enforcedLockTimeHex),
+            ).readU32();
+        } catch {
+            // Short or non-hex plugin data is not an offer.
+            return undefined;
         }
 
-        const numAtomsTruncBytes = fromHex(numAtomsTruncBytesHex)[0];
-        const numSatsTruncBytes = fromHex(numSatsTruncBytesHex)[0];
-        const atomsScaleFactor = new Bytes(
-            fromHex(atomsScaleFactorHex),
-        ).readU64();
-        const scaledTruncAtomsPerTruncSat = new Bytes(
-            fromHex(scaledTruncAtomsPerTruncSatHex),
-        ).readU64();
-        const minAcceptedScaledTruncAtoms = new Bytes(
-            fromHex(minAcceptedScaledTruncAtomsHex),
-        ).readU64();
-        const enforcedLockTime = new Bytes(
-            fromHex(enforcedLockTimeHex),
-        ).readU32();
+        if (utxo.token.tokenType.protocol === 'UNKNOWN') {
+            return undefined;
+        }
+        // Empty and mint-baton outputs have no fungible amount to sell.
+        if (utxo.token.atoms === 0n || utxo.token.isMintBaton) {
+            return undefined;
+        }
+
+        // Creation caps are tighter (SLP 5, ALP 3). Indexing keeps every
+        // truncation the script can still evaluate: ALP 0..5, SLP 0..7.
+        const maxAtomsTruncBytes =
+            utxo.token.tokenType.protocol === 'ALP' ? 5 : 7;
+        if (
+            !Number.isInteger(numAtomsTruncBytes) ||
+            numAtomsTruncBytes < 0 ||
+            numAtomsTruncBytes > maxAtomsTruncBytes ||
+            !Number.isInteger(numSatsTruncBytes) ||
+            numSatsTruncBytes < 0 ||
+            numSatsTruncBytes > 7
+        ) {
+            return undefined;
+        }
+
+        // Skip a zero divisor, a zero minimum, or a value Script cannot
+        // evaluate. A zero divisor aborts price math for the whole group.
+        if (
+            atomsScaleFactor < 1n ||
+            atomsScaleFactor > MAX_SCRIPT_INT ||
+            scaledTruncAtomsPerTruncSat < 1n ||
+            scaledTruncAtomsPerTruncSat > MAX_SCRIPT_INT ||
+            minAcceptedScaledTruncAtoms < 1n ||
+            minAcceptedScaledTruncAtoms > MAX_SCRIPT_INT
+        ) {
+            return undefined;
+        }
+
+        const truncAtoms =
+            utxo.token.atoms >> (8n * BigInt(numAtomsTruncBytes));
+        if (truncAtoms * atomsScaleFactor > MAX_SCRIPT_INT) {
+            return undefined;
+        }
 
         const makerPkGroupHex = plugin.groups.find(group =>
             group.startsWith(PUBKEY_PREFIX),
@@ -1505,15 +1564,15 @@ export class Agora {
         if (makerPkGroupHex === undefined) {
             return undefined;
         }
-        if (utxo.token.tokenType.protocol == 'UNKNOWN') {
+        let makerPk: Uint8Array;
+        try {
+            makerPk = fromHex(makerPkGroupHex.substring(PUBKEY_PREFIX.length));
+        } catch {
             return undefined;
         }
-        const makerPk = fromHex(
-            makerPkGroupHex.substring(PUBKEY_PREFIX.length),
-        );
 
         const agoraPartial = new AgoraPartial({
-            truncAtoms: utxo.token.atoms >> (8n * BigInt(numAtomsTruncBytes)),
+            truncAtoms,
             numAtomsTruncBytes,
             atomsScaleFactor,
             scaledTruncAtomsPerTruncSat,
@@ -1527,7 +1586,18 @@ export class Agora {
             enforcedLockTime,
             dustSats: this.dustSats,
         });
-        agoraPartial.updateScriptLen();
+        let redeemScript: Script;
+        try {
+            agoraPartial.updateScriptLen();
+            redeemScript = agoraPartial.script();
+        } catch {
+            return undefined;
+        }
+        // The redeem script is pushed as one element. Longer than 520 bytes
+        // cannot be spent, so it is not an offer.
+        if (redeemScript.bytecode.length > MAX_REDEEM_SCRIPT_BYTES) {
+            return undefined;
+        }
         return new AgoraOffer({
             variant: {
                 type: 'PARTIAL',
@@ -1538,7 +1608,7 @@ export class Agora {
                 prevOut: utxo.outpoint,
                 signData: {
                     sats: utxo.sats,
-                    redeemScript: agoraPartial.script(),
+                    redeemScript,
                 },
             },
             token: utxo.token,

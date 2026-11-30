@@ -165,6 +165,33 @@ describe('prepareBuyableOffers', () => {
         );
     });
 
+    it('skips a partial with atomsScaleFactor 0 and keeps the valid sibling', () => {
+        const valid = agoraOfferCachetAlphaOne;
+        const badOffer = new AgoraOffer({
+            ...valid,
+            outpoint: {
+                txid: 'bb'.repeat(32),
+                outIdx: 1,
+            },
+            variant: {
+                type: 'PARTIAL',
+                params: new AgoraPartial({
+                    ...valid.variant.params,
+                    atomsScaleFactor: 0n,
+                }),
+            },
+        });
+        const walletPkHex = agoraPartialBetaMoreBalanceWallet.pk;
+        const prepared = prepareBuyableOffers(
+            [badOffer, valid],
+            CACHET_TOKEN_ID,
+            Number(agoraPartialBetaMoreBalanceWallet.state.balanceSats),
+            walletPkHex,
+        );
+        expect(prepared).toHaveLength(1);
+        expect(prepared[0].outpoint.txid).toBe(valid.outpoint.txid);
+    });
+
     it('keeps the active wallet own XECX listing even when not the minter', () => {
         const prepared = prepareBuyableOffers(
             [agoraOfferXecxThirdParty],

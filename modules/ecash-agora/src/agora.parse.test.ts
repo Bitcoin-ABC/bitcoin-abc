@@ -5,6 +5,7 @@
 import { expect } from 'chai';
 import { ChronikClient, PluginEntry, Token, Tx, Utxo } from 'chronik-client';
 import {
+    DEFAULT_DUST_SATS,
     OP_0,
     OP_1,
     Script,
@@ -315,7 +316,7 @@ describe('Agora offer-group parse robustness', () => {
             ...oneshotUtxo(validExtraOutputsSer, '06'.repeat(32)),
             plugins: {
                 agora: {
-                    // Missing enforcedLockTimeHex => _parsePartialOfferUtxo throws
+                    // Missing enforcedLockTime => out of domain, skipped
                     data: [PARTIAL_HEX],
                     groups: [PUBKEY_PREFIX + CANCEL_PK_HEX],
                 },
@@ -324,6 +325,170 @@ describe('Agora offer-group parse robustness', () => {
         const agora = new Agora(
             mockChronik({
                 utxos: async () => ({ utxos: [good, outdatedPartial] }),
+            }),
+        );
+
+        const offers = await agora.activeOffersByTokenId(TOKEN_ID);
+        expect(offers).to.have.length(1);
+        expect(offers[0].outpoint.txid).to.equal(good.outpoint.txid);
+    });
+});
+
+const leHex = (size: number, value: bigint | number): string => {
+    const writer = new WriterBytes(size);
+    if (size === 8) {
+        writer.putU64(value);
+    } else {
+        writer.putU32(Number(value));
+    }
+    return toHex(writer.data);
+};
+
+const partialPlugin = (
+    fields: {
+        numAtomsTruncBytes?: number;
+        numSatsTruncBytes?: number;
+        atomsScaleFactor?: bigint;
+        scaledTruncAtomsPerTruncSat?: bigint;
+        minAcceptedScaledTruncAtoms?: bigint;
+        enforcedLockTime?: number;
+        makerPkHex?: string;
+    } = {},
+): PluginEntry => {
+    const numAtomsTruncBytes = fields.numAtomsTruncBytes ?? 0;
+    const numSatsTruncBytes = fields.numSatsTruncBytes ?? 0;
+    const atomsScaleFactor = fields.atomsScaleFactor ?? 1000000n;
+    const scaledTruncAtomsPerTruncSat =
+        fields.scaledTruncAtomsPerTruncSat ?? 1000000n;
+    const minAcceptedScaledTruncAtoms =
+        fields.minAcceptedScaledTruncAtoms ?? 1000000n;
+    const enforcedLockTime = fields.enforcedLockTime ?? 500000001;
+    const makerPkHex = fields.makerPkHex ?? CANCEL_PK_HEX;
+    return {
+        data: [
+            PARTIAL_HEX,
+            toHex(Uint8Array.of(numAtomsTruncBytes)),
+            toHex(Uint8Array.of(numSatsTruncBytes)),
+            leHex(8, atomsScaleFactor),
+            leHex(8, scaledTruncAtomsPerTruncSat),
+            leHex(8, minAcceptedScaledTruncAtoms),
+            leHex(4, enforcedLockTime),
+        ],
+        groups: [PUBKEY_PREFIX + makerPkHex],
+    };
+};
+
+const FUNGIBLE_ATOMS = 1000n;
+
+const partialUtxo = (
+    txid: string,
+    plugin: PluginEntry,
+    token: Token = { ...SLP_TOKEN, atoms: FUNGIBLE_ATOMS },
+): Utxo => ({
+    ...oneshotUtxo(validExtraOutputsSer, txid),
+    plugins: { agora: plugin },
+    token,
+});
+
+describe('Agora partial offer domain', () => {
+    it('Keeps an in-domain PARTIAL offer', async () => {
+        const partial = partialUtxo('0b'.repeat(32), partialPlugin());
+        const agora = new Agora(
+            mockChronik({
+                utxos: async () => ({ utxos: [partial] }),
+            }),
+        );
+
+        const offers = await agora.activeOffersByTokenId(TOKEN_ID);
+        expect(offers).to.have.length(1);
+        expect(offers[0].variant.type).to.equal('PARTIAL');
+        expect(offers[0].outpoint.txid).to.equal(partial.outpoint.txid);
+    });
+
+    it('Skips a PARTIAL whose minimum is 0 and keeps the sibling ONESHOT', async () => {
+        const good = oneshotUtxo(validExtraOutputsSer, '1a'.repeat(32));
+        const zeroMin = partialUtxo(
+            '1b'.repeat(32),
+            partialPlugin({ minAcceptedScaledTruncAtoms: 0n }),
+        );
+        const agora = new Agora(
+            mockChronik({
+                utxos: async () => ({ utxos: [good, zeroMin] }),
+            }),
+        );
+
+        const offers = await agora.activeOffersByTokenId(TOKEN_ID);
+        expect(offers).to.have.length(1);
+        expect(offers[0].outpoint.txid).to.equal(good.outpoint.txid);
+        expect(offers[0].variant.type).to.equal('ONESHOT');
+    });
+
+    it('Keeps a readable ONESHOT when a PARTIAL has atomsScaleFactor 0', async () => {
+        const good = oneshotUtxo(validExtraOutputsSer, '0c'.repeat(32));
+        const zeroScale = partialUtxo(
+            '0d'.repeat(32),
+            partialPlugin({ atomsScaleFactor: 0n }),
+        );
+        const agora = new Agora(
+            mockChronik({
+                utxos: async () => ({ utxos: [good, zeroScale] }),
+            }),
+        );
+
+        const offers = await agora.activeOffersByTokenId(TOKEN_ID);
+        expect(offers).to.have.length(1);
+        expect(offers[0].outpoint.txid).to.equal(good.outpoint.txid);
+        expect(offers[0].variant.type).to.equal('ONESHOT');
+    });
+
+    it('Skips a mint-baton PARTIAL and keeps the sibling ONESHOT', async () => {
+        const good = oneshotUtxo(validExtraOutputsSer, '0e'.repeat(32));
+        const baton = partialUtxo('0f'.repeat(32), partialPlugin(), {
+            ...SLP_TOKEN,
+            atoms: 1n,
+            isMintBaton: true,
+        });
+        const agora = new Agora(
+            mockChronik({
+                utxos: async () => ({ utxos: [good, baton] }),
+            }),
+        );
+
+        const offers = await agora.activeOffersByTokenId(TOKEN_ID);
+        expect(offers).to.have.length(1);
+        expect(offers[0].outpoint.txid).to.equal(good.outpoint.txid);
+    });
+
+    it('Skips a PARTIAL whose redeem script is longer than 520 bytes', async () => {
+        // A long maker pubkey inflates the consts push past the script
+        // element limit. script() still builds; the length check drops it.
+        const fatPkHex = '11'.repeat(400);
+        const fatPartial = new AgoraPartial({
+            truncAtoms: FUNGIBLE_ATOMS,
+            numAtomsTruncBytes: 0,
+            atomsScaleFactor: 1000000n,
+            scaledTruncAtomsPerTruncSat: 1000000n,
+            numSatsTruncBytes: 0,
+            makerPk: fromHex(fatPkHex),
+            minAcceptedScaledTruncAtoms: 1000000n,
+            tokenId: TOKEN_ID,
+            tokenType: SLP_TOKEN.tokenType.number,
+            tokenProtocol: 'SLP',
+            scriptLen: 0x7f,
+            enforcedLockTime: 500000001,
+            dustSats: DEFAULT_DUST_SATS,
+        });
+        fatPartial.updateScriptLen();
+        expect(fatPartial.script().bytecode.length).to.be.greaterThan(520);
+
+        const good = oneshotUtxo(validExtraOutputsSer, '10'.repeat(32));
+        const oversized = partialUtxo(
+            '12'.repeat(32),
+            partialPlugin({ makerPkHex: fatPkHex }),
+        );
+        const agora = new Agora(
+            mockChronik({
+                utxos: async () => ({ utxos: [good, oversized] }),
             }),
         );
 
