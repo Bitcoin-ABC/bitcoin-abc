@@ -6765,8 +6765,8 @@ void PeerManagerImpl::ProcessMessage(
                                 // for children first and optimize the number of
                                 // polls.
                                 node::BlockAssembler blockAssembler(
-                                    config, chainstate, &m_mempool,
-                                    m_avalanche);
+                                    config, chainstate, &m_mempool, m_avalanche,
+                                    tip);
                                 blockAssembler.pblocktemplate.reset(
                                     new node::CBlockTemplate());
 

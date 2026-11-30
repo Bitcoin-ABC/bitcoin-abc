@@ -88,8 +88,14 @@ BlockAssembler::BlockAssembler(const BlockFitter &fitter,
 
 BlockAssembler::BlockAssembler(const Config &config, Chainstate &chainstate,
                                const CTxMemPool *mempool,
-                               const avalanche::Processor *avalanche)
-    : BlockAssembler(BlockFitter(config), chainstate, mempool, avalanche) {}
+                               const avalanche::Processor *avalanche,
+                               const CBlockIndex *pindexPrev)
+    : BlockAssembler(BlockFitter(config), chainstate, mempool, avalanche) {
+    if (pindexPrev) {
+        nHeight = pindexPrev->nHeight + 1;
+        m_lock_time_cutoff = pindexPrev->GetMedianTimePast();
+    }
+}
 
 std::optional<int64_t> BlockAssembler::m_last_block_num_txs{std::nullopt};
 std::optional<int64_t> BlockAssembler::m_last_block_size{std::nullopt};

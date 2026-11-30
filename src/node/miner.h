@@ -57,8 +57,8 @@ private:
     BlockFitter blockFitter;
 
     // Chain context for the block
-    int nHeight;
-    int64_t m_lock_time_cutoff;
+    int nHeight{0};
+    int64_t m_lock_time_cutoff{0};
     const CChainParams &chainParams;
 
     const CTxMemPool *const m_mempool;
@@ -81,7 +81,8 @@ public:
 
     BlockAssembler(const Config &config, Chainstate &chainstate,
                    const CTxMemPool *mempool,
-                   const avalanche::Processor *avalanche = nullptr);
+                   const avalanche::Processor *avalanche = nullptr,
+                   const CBlockIndex *pindexPrev = nullptr);
     BlockAssembler(const node::BlockFitter &fitter, Chainstate &chainstate,
                    const CTxMemPool *mempool,
                    const avalanche::Processor *avalanche = nullptr);
