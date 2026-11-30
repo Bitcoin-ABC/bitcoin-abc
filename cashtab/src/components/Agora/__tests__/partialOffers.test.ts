@@ -192,6 +192,33 @@ describe('prepareBuyableOffers', () => {
         expect(prepared[0].outpoint.txid).toBe(valid.outpoint.txid);
     });
 
+    it('drops an offer whose token id differs from the page token', () => {
+        const wrongTokenOffer = new AgoraOffer({
+            outpoint: {
+                txid: 'dd'.repeat(32),
+                outIdx: agoraOfferCachetAlphaOne.outpoint.outIdx,
+            },
+            status: agoraOfferCachetAlphaOne.status,
+            token: {
+                ...agoraOfferCachetAlphaOne.token,
+                tokenId: 'ab'.repeat(32),
+            },
+            txBuilderInput: agoraOfferCachetAlphaOne.txBuilderInput,
+            variant: agoraOfferCachetAlphaOne.variant,
+        });
+        const prepared = prepareBuyableOffers(
+            [wrongTokenOffer, agoraOfferCachetAlphaOne],
+            CACHET_TOKEN_ID,
+            Number(agoraPartialBetaMoreBalanceWallet.state.balanceSats),
+            agoraPartialBetaMoreBalanceWallet.pk,
+        );
+        expect(prepared.length).toBe(1);
+        expect(prepared[0].outpoint.txid).toBe(
+            agoraOfferCachetAlphaOne.outpoint.txid,
+        );
+        expect(prepared[0].token.tokenId).toBe(CACHET_TOKEN_ID);
+    });
+
     it('keeps the active wallet own XECX listing even when not the minter', () => {
         const prepared = prepareBuyableOffers(
             [agoraOfferXecxThirdParty],

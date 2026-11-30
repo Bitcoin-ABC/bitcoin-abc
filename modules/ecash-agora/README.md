@@ -136,6 +136,16 @@ After restart, `debug.log` includes `Loaded plugin agora.AgoraPlugin (version 0.
 
 The plugin groups an offer so it can be looked up. A marketplace still has to apply the checks below. They are properties of offers you can receive, including offers this library would not create.
 
+### The UTXO token is the offered token
+
+Honest ALP listings are one EMPP transaction. The plugin files those under the token on the offer output. SLP partials and SLP NFT one-shots use an ad input. An SLP transaction has one token section, so that section is the offered token.
+
+The ad parser also accepts a hand-built transaction: an ad-style first input, plus more than one ALP token section. It files that offer under the first token section. That section can be a zero-amount send of a different token than the one on the offer output. The covenant still pays the token on the output.
+
+A marketplace that asked for token X has to drop any returned offer whose `offer.token.tokenId` is not X, before it sorts or selects a buy. `Agora.activeOffersByTokenId` and Cashtab `prepareBuyableOffers` do this. A pubkey query or an NFT group query is not a token-id query. A maker allowlist does not identify the offered token.
+
+The plugin's grouping is intentionally unchanged. Existing Chronik databases do not need an Agora reindex for this check.
+
 ### Partial parameters can make price math throw
 
 A partial can be indexed when its covenant script builds, and still be unusable as a priced offer.
@@ -145,6 +155,10 @@ A partial can be indexed when its covenant script builds, and still be unusable 
 `minAcceptedAtoms()` and `askedSats()` throw when a scale factor or sats-per-token divisor is below 1 (a zero divisor is `RangeError: Division by zero`). If the caller is pricing a whole group, that one offer blanks the book. Skip it and keep the others. Cashtab `prepareBuyableOffers` also skips an offer whose price math throws.
 
 The plugin still indexes these outputs. This is a reader-side check, not a change to Agora groups.
+
+### Upper-half atom amounts need an extra truncation
+
+`OP_NUM2BIN` treats the high bit of its output width as a sign bit. `approximateParams` truncates a new partial until the amount fits in that positive range, including the upper half of the ALP and SLP atom ranges. A listing created before that truncation can still be indexed, and accepting it fails in the covenant. Skip that buy and keep the rest of the book.
 
 ## Development
 
@@ -427,3 +441,9 @@ Running from `bitcoin-abc/modules/ecash-agora` if your build dir is `bitcoin-abc
 ### 4.2.14 [D20906](https://reviews.bitcoinabc.org/D20906)
 
 - Patch bump to catch the latest `chronik-client`, `ecash-lib`, and `ecash-wallet`
+
+### 4.2.15 [D21270](https://reviews.bitcoinabc.org/D21270)
+
+- Truncate new partial offers until `OP_NUM2BIN` can encode the atom amount as a positive script integer, including the upper half of the ALP and SLP ranges [D21267](https://reviews.bitcoinabc.org/D21267)
+- Skip a partial whose price math cannot run, including a zero minimum, a zero divisor, a mint baton, a bad truncation count, a scaled value above `2^63 - 1`, and a redeem script longer than 520 bytes [D21268](https://reviews.bitcoinabc.org/D21268)
+- Drop an offer whose UTXO token is not the token a token-id query asked for [D21270](https://reviews.bitcoinabc.org/D21270)

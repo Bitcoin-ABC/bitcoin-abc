@@ -65,8 +65,8 @@ export interface PartialOffer extends AgoraOffer {
 
 /**
  * Filter and sort active partial offers for buying:
- * drop unacceptable non-maker offers, apply XECX/FIRMA rules, mark
- * unaffordable, cheapest first.
+ * drop offers for a different token, drop unacceptable non-maker offers,
+ * apply XECX/FIRMA rules, mark unaffordable, cheapest first.
  *
  * OrderBook adds depthPercent / cumulativeBaseTokens after this returns.
  */
@@ -78,6 +78,10 @@ export const prepareBuyableOffers = (
 ): PartialOffer[] => {
     const rendered: PartialOffer[] = [];
     for (const offer of activeOffers) {
+        // Drop an offer whose UTXO is a different token than this book asked for.
+        if (offer.token.tokenId !== tokenId) {
+            continue;
+        }
         const activeOffer = offer as PartialOffer;
         try {
             const maxOfferTokens = activeOffer.token.atoms;

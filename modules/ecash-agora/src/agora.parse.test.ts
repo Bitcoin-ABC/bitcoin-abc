@@ -23,6 +23,7 @@ import { AgoraPartial } from './partial.js';
 import { DUMMY_KEYPAIR } from './inputs.js';
 
 const TOKEN_ID = '11'.repeat(32);
+const TOKEN_Y = '22'.repeat(32);
 const CANCEL_PK_HEX = toHex(DUMMY_KEYPAIR.pk);
 const ONESHOT_HEX = toHex(strToBytes(AgoraOneshot.COVENANT_VARIANT));
 const PARTIAL_HEX = toHex(strToBytes(AgoraPartial.COVENANT_VARIANT));
@@ -331,6 +332,95 @@ describe('Agora offer-group parse robustness', () => {
         const offers = await agora.activeOffersByTokenId(TOKEN_ID);
         expect(offers).to.have.length(1);
         expect(offers[0].outpoint.txid).to.equal(good.outpoint.txid);
+    });
+
+    it('Drops an active offer whose token id does not match the token-id group', async () => {
+        const good = oneshotUtxo(validExtraOutputsSer, '0b'.repeat(32));
+        const otherToken = {
+            ...oneshotUtxo(validExtraOutputsSer, '0c'.repeat(32)),
+            token: { ...SLP_TOKEN, tokenId: TOKEN_Y },
+        };
+        const agora = new Agora(
+            mockChronik({
+                utxos: async () => ({ utxos: [otherToken, good] }),
+            }),
+        );
+
+        const offers = await agora.activeOffersByTokenId(TOKEN_ID);
+        expect(offers).to.have.length(1);
+        expect(offers[0].outpoint.txid).to.equal(good.outpoint.txid);
+        expect(offers[0].token.tokenId).to.equal(TOKEN_ID);
+    });
+
+    it('Drops a historic offer whose token id does not match the token-id group', async () => {
+        const goodTx = canceledHistoricTx(
+            validExtraOutputsSer,
+            '0d'.repeat(32),
+        );
+        const otherTokenTx = canceledHistoricTx(
+            validExtraOutputsSer,
+            '0e'.repeat(32),
+        );
+        otherTokenTx.inputs[0].token = { ...SLP_TOKEN, tokenId: TOKEN_Y };
+        const agora = new Agora(
+            mockChronik({
+                confirmedTxs: async () => ({
+                    txs: [otherTokenTx, goodTx],
+                    numPages: 1,
+                    numTxs: 2,
+                }),
+            }),
+        );
+
+        const result = await agora.historicOffers({
+            type: 'TOKEN_ID',
+            tokenId: TOKEN_ID,
+            table: 'CONFIRMED',
+        });
+        expect(result.offers).to.have.length(1);
+        expect(result.offers[0].token.tokenId).to.equal(TOKEN_ID);
+        expect(result.offers[0].outpoint.txid).to.equal(
+            goodTx.inputs[0].prevOut.txid,
+        );
+        expect(result.numTxs).to.equal(2);
+    });
+
+    it('Keeps a different token id for pubkey and NFT group queries', async () => {
+        const otherToken = {
+            ...oneshotUtxo(validExtraOutputsSer, '0f'.repeat(32)),
+            token: { ...SLP_TOKEN, tokenId: TOKEN_Y },
+        };
+        const historicTx = canceledHistoricTx(
+            validExtraOutputsSer,
+            '10'.repeat(32),
+        );
+        historicTx.inputs[0].token = { ...SLP_TOKEN, tokenId: TOKEN_Y };
+        const agora = new Agora(
+            mockChronik({
+                utxos: async () => ({ utxos: [otherToken] }),
+                confirmedTxs: async () => ({
+                    txs: [historicTx],
+                    numPages: 1,
+                    numTxs: 1,
+                }),
+            }),
+        );
+
+        const byPubkey = await agora.activeOffersByPubKey(CANCEL_PK_HEX);
+        expect(byPubkey).to.have.length(1);
+        expect(byPubkey[0].token.tokenId).to.equal(TOKEN_Y);
+
+        const byGroup = await agora.activeOffersByGroupTokenId('99'.repeat(32));
+        expect(byGroup).to.have.length(1);
+        expect(byGroup[0].token.tokenId).to.equal(TOKEN_Y);
+
+        const historic = await agora.historicOffers({
+            type: 'PUBKEY',
+            pubkeyHex: CANCEL_PK_HEX,
+            table: 'CONFIRMED',
+        });
+        expect(historic.offers).to.have.length(1);
+        expect(historic.offers[0].token.tokenId).to.equal(TOKEN_Y);
     });
 });
 

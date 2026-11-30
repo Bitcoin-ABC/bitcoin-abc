@@ -1123,6 +1123,11 @@ export class Agora {
         params: AgoraHistoryParams,
     ): Promise<AgoraHistoryResult> {
         const groupHex = this._groupHex(params);
+        // Only token-id groups ("T" + token id) must match the offered
+        // token. Pubkey and NFT group queries keep child token ids.
+        const queriedTokenId = groupHex.startsWith(TOKEN_ID_PREFIX)
+            ? groupHex.substring(TOKEN_ID_PREFIX.length)
+            : undefined;
         let result: TxHistoryPage;
         switch (params.table) {
             case 'CONFIRMED':
@@ -1263,6 +1268,12 @@ export class Agora {
                 if (offer === undefined) {
                     return [];
                 }
+                if (
+                    queriedTokenId !== undefined &&
+                    offer.token.tokenId !== queriedTokenId
+                ) {
+                    return [];
+                }
                 if (typeof takenInfo !== 'undefined') {
                     // Add takenInfo for taken offers
                     offer.takenInfo = takenInfo;
@@ -1371,10 +1382,24 @@ export class Agora {
         groupHex: string,
     ): Promise<AgoraOffer[]> {
         const utxos = await this.plugin.utxos(groupHex);
+        // Only token-id groups ("T" + token id) must match the offered
+        // token. Pubkey and NFT group queries keep child token ids.
+        const queriedTokenId = groupHex.startsWith(TOKEN_ID_PREFIX)
+            ? groupHex.substring(TOKEN_ID_PREFIX.length)
+            : undefined;
         return utxos.utxos.flatMap(utxo => {
             try {
                 const offer = this._parseOfferUtxo(utxo, 'OPEN');
-                return offer ? [offer] : [];
+                if (!offer) {
+                    return [];
+                }
+                if (
+                    queriedTokenId !== undefined &&
+                    offer.token.tokenId !== queriedTokenId
+                ) {
+                    return [];
+                }
+                return [offer];
             } catch {
                 // Skip a covenant we cannot parse so one unreadable utxo
                 // does not reject the whole group's book.
