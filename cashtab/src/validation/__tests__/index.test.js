@@ -26,6 +26,7 @@ import {
     isValidTokenMintAmount,
     getOpReturnRawError,
     getEmppRawError,
+    getCombinedAlpOpReturnError,
     getInputDataRawError,
     getFirmaPushError,
     nodeWillAcceptOpReturnRaw,
@@ -524,6 +525,65 @@ describe('Cashtab validation functions', () => {
                     expect(getEmppRawError(emppRaw)).toBe(returned);
                 }
             });
+        });
+    });
+    describe('Rejects a combined ALP OP_RETURN that exceeds the relay limit', () => {
+        const address = 'ecash:qq9h6d0a5q65fgywv4ry64x04ep906mdku8f0gxfgx';
+        const tokenId = '11'.repeat(32);
+        const firma160 = 'ab'.repeat(160);
+        const emppOverflow = 'cd'.repeat(20);
+        const emppSmall = '01020304';
+
+        it('getCombinedAlpOpReturnError flags firma plus empp_raw that exceed 223 bytes', () => {
+            const error = getCombinedAlpOpReturnError(tokenId, 1, [
+                firma160,
+                emppOverflow,
+            ]);
+            expect(typeof error).toBe('string');
+            expect(error).toMatch(/OP_RETURN/);
+        });
+
+        it('getCombinedAlpOpReturnError accepts a small empp_raw', () => {
+            expect(
+                getCombinedAlpOpReturnError(tokenId, 1, [
+                    'deadbeef',
+                    emppSmall,
+                ]),
+            ).toBe(false);
+        });
+
+        it('parseAddressInput surfaces the combined overflow on empp_raw', () => {
+            const parsed = parseAddressInput(
+                `${address}?token_id=${tokenId}&token_decimalized_qty=1&firma=${firma160}&empp_raw=${emppOverflow}`,
+                0,
+            );
+            expect(typeof parsed.empp_raw.error).toBe('string');
+            expect(parsed.empp_raw.error).toMatch(/OP_RETURN/);
+            expect(parsed.firma.error).toBe(false);
+        });
+
+        it('parseAddressInput accepts an honest small empp_raw', () => {
+            const parsed = parseAddressInput(
+                `${address}?token_id=${tokenId}&token_decimalized_qty=1&firma=deadbeef&empp_raw=${emppSmall}`,
+                0,
+            );
+            expect(parsed.empp_raw.error).toBe(false);
+            expect(parsed.firma.error).toBe(false);
+        });
+
+        it('parseAddressInput does not count input_data_raw toward the OP_RETURN', () => {
+            const inputData = 'ef'.repeat(100);
+            // The estimate reserves a token-change output. firma160 plus that
+            // reservation is 229 bytes. 144 hex chars keeps the ALP send at
+            // 221, and the input_data_raw above would push it over 223 if it
+            // were counted.
+            const firmaNearLimit = 'ab'.repeat(144);
+            const parsed = parseAddressInput(
+                `${address}?token_id=${tokenId}&token_decimalized_qty=1&firma=${firmaNearLimit}&empp_raw=0102030405060708&input_data_raw=${inputData}`,
+                0,
+            );
+            expect(parsed.empp_raw.error).toBe(false);
+            expect(parsed.input_data_raw.error).toBe(false);
         });
     });
     describe('Can tell if a string is valid input_data_raw input, or why it is not', () => {

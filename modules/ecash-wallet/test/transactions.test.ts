@@ -36,8 +36,10 @@ import {
     MAX_TX_SERSIZE,
     OP_RETURN,
     OP_CHECKSIGVERIFY,
+    OP_DUP,
     OP_EQUAL,
     OP_EQUALVERIFY,
+    OP_HASH160,
 } from 'ecash-lib';
 import { TestRunner } from 'ecash-lib/dist/test/testRunner.js';
 import {
@@ -895,7 +897,8 @@ describe('Wallet can build and broadcast on regtest', () => {
 
         // action.p2shInputData: prep tx sends tokens to P2SH, main tx spends it.
         // Agora-style format: scriptSig = [lokad, data, sig, pubkey, redeemScript]
-        // Redeem script: OP_CHECKSIGVERIFY pushBytes(data) OP_EQUALVERIFY pushBytes(lokad) OP_EQUAL
+        // Redeem script: OP_DUP OP_HASH160 <pkh> OP_EQUALVERIFY OP_CHECKSIGVERIFY
+        // pushBytes(data) OP_EQUALVERIFY pushBytes(lokad) OP_EQUAL
         // lokad INP1 (4 bytes) for chronik lokadId indexing; unique per test to avoid history collision.
         const lokad = strToBytes('INP1');
         const data = strToBytes('thisisatest');
@@ -935,6 +938,10 @@ describe('Wallet can build and broadcast on regtest', () => {
 
         // Data prep tx has OP_RETURN at 0, P2SH+token at 1
         const dataPrepScript = Script.fromOps([
+            OP_DUP,
+            OP_HASH160,
+            pushBytesOp(slpWallet.pkh),
+            OP_EQUALVERIFY,
             OP_CHECKSIGVERIFY,
             pushBytesOp(data),
             OP_EQUALVERIFY,
@@ -947,7 +954,7 @@ describe('Wallet can build and broadcast on regtest', () => {
         expect(dataPrepTx.outputs[1].outputScript).to.equal(
             expectedP2shScript.toHex(),
         );
-        expect(dataPrepTx.outputs[1].sats).to.equal(833n);
+        expect(dataPrepTx.outputs[1].sats).to.equal(857n);
 
         expect(dataPrepTx.tokenEntries).to.have.length(1);
         expect(dataPrepTx.tokenEntries[0].txType).to.equal('SEND');
@@ -1120,6 +1127,10 @@ describe('Wallet can build and broadcast on regtest', () => {
 
         // Data prep tx has P2SH output at 0 (XEC-only)
         const dataPrepScript = Script.fromOps([
+            OP_DUP,
+            OP_HASH160,
+            pushBytesOp(xecWallet.pkh),
+            OP_EQUALVERIFY,
             OP_CHECKSIGVERIFY,
             pushBytesOp(p2shInputData.data),
             OP_EQUALVERIFY,
@@ -1132,7 +1143,7 @@ describe('Wallet can build and broadcast on regtest', () => {
         expect(dataPrepTx.outputs[0].outputScript).to.equal(
             expectedP2shScript.toHex(),
         );
-        expect(dataPrepTx.outputs[0].sats).to.equal(789n);
+        expect(dataPrepTx.outputs[0].sats).to.equal(813n);
 
         // Main tx has OP_RETURN at outIdx 0, XEC output at outIdx 1
         expect(mainTx.outputs[0].sats).to.equal(0n);
@@ -1239,6 +1250,10 @@ describe('Wallet can build and broadcast on regtest', () => {
 
         // Data prep tx has OP_RETURN at 0, P2SH+token at 1
         const dataPrepScript = Script.fromOps([
+            OP_DUP,
+            OP_HASH160,
+            pushBytesOp(alpWallet.pkh),
+            OP_EQUALVERIFY,
             OP_CHECKSIGVERIFY,
             pushBytesOp(p2shInputData.data),
             OP_EQUALVERIFY,
@@ -1251,7 +1266,7 @@ describe('Wallet can build and broadcast on regtest', () => {
         expect(dataPrepTx.outputs[1].outputScript).to.equal(
             expectedP2shScript.toHex(),
         );
-        expect(dataPrepTx.outputs[1].sats).to.equal(850n);
+        expect(dataPrepTx.outputs[1].sats).to.equal(874n);
 
         // The main tx has only the p2sh input
         expect(mainTx.inputs).to.have.length(1);

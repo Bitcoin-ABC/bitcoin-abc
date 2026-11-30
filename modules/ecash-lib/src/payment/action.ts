@@ -94,7 +94,8 @@ export interface Action {
      * - data: arbitrary bytes (like Agora covenant consts, minus covenant variant)
      *
      * scriptSig = <lokad> <data> <sig> <pubkey> <redeemScript>
-     * Redeem script: OP_CHECKSIGVERIFY pushBytes(data) OP_EQUALVERIFY pushBytes(lokad) OP_EQUAL
+     * Redeem script: OP_DUP OP_HASH160 <sender pkh> OP_EQUALVERIFY
+     * OP_CHECKSIGVERIFY pushBytes(data) OP_EQUALVERIFY pushBytes(lokad) OP_EQUAL
      */
     p2shInputData?: { lokad: Uint8Array; data: Uint8Array };
 }

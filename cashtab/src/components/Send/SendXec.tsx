@@ -814,6 +814,19 @@ const SendXec: React.FC = () => {
         return { protocol: '', data: '' };
     }, [parsedAddressInput.input_data_raw]);
 
+    // BIP21 empp_raw is shown outside Advanced, which is hidden when a query string is set.
+    const bip21ParsedEmppRaw = useMemo((): ParsedOpReturnRaw => {
+        const emppRaw = parsedAddressInput.empp_raw;
+        if (
+            typeof emppRaw !== 'undefined' &&
+            typeof emppRaw.value === 'string' &&
+            emppRaw.value !== ''
+        ) {
+            return parseEmppRaw(emppRaw.value);
+        }
+        return { protocol: '', data: '' };
+    }, [parsedAddressInput.empp_raw]);
+
     const inputDataRawError =
         typeof parsedAddressInput.input_data_raw !== 'undefined'
             ? parsedAddressInput.input_data_raw.error
@@ -3906,6 +3919,52 @@ const SendXec: React.FC = () => {
                                     </Alert>
                                 </SendXecRow>
                             )}
+                            {/* Parsed empp_raw when present in a BIP21 token send.
+                                Advanced is hidden for query strings, so this row
+                                is the preview (and error) the sender sees. */}
+                            {selectedTokenId &&
+                                'queryString' in parsedAddressInput &&
+                                typeof parsedAddressInput.empp_raw !==
+                                    'undefined' &&
+                                typeof parsedAddressInput.empp_raw.value ===
+                                    'string' &&
+                                parsedAddressInput.empp_raw.value !== '' && (
+                                    <SendXecRow>
+                                        <ParsedBip21InfoRow>
+                                            <ParsedBip21InfoLabel>
+                                                Parsed empp_raw
+                                            </ParsedBip21InfoLabel>
+                                            <ParsedBip21Info>
+                                                {bip21ParsedEmppRaw.protocol !==
+                                                    '' && (
+                                                    <>
+                                                        <b>
+                                                            {
+                                                                bip21ParsedEmppRaw.protocol
+                                                            }
+                                                        </b>
+                                                        <br />
+                                                        {
+                                                            bip21ParsedEmppRaw.data
+                                                        }
+                                                    </>
+                                                )}
+                                                {typeof parsedAddressInput
+                                                    .empp_raw.error ===
+                                                    'string' && (
+                                                    <>
+                                                        {bip21ParsedEmppRaw.protocol !==
+                                                            '' && <br />}
+                                                        {
+                                                            parsedAddressInput
+                                                                .empp_raw.error
+                                                        }
+                                                    </>
+                                                )}
+                                            </ParsedBip21Info>
+                                        </ParsedBip21InfoRow>
+                                    </SendXecRow>
+                                )}
                             {/* Parsed input_data_raw when present in BIP21 (token mode) */}
                             {selectedTokenId &&
                                 (parsedInputDataRaw.protocol !== '' ||
@@ -4559,6 +4618,7 @@ const SendXec: React.FC = () => {
                                                 ? tokenError !== false ||
                                                   tokenIdQueryError ||
                                                   shouldShowSlpErrorForEmppRaw ||
+                                                  sendAddressError !== false ||
                                                   isSending
                                                 : disableTokenSendButton
                                             : (!isBip21TokenSend(
@@ -4568,7 +4628,9 @@ const SendXec: React.FC = () => {
                                               (isBip21TokenSend(
                                                   parsedAddressInput,
                                               ) &&
-                                                  tokenError !== false) ||
+                                                  (tokenError !== false ||
+                                                      sendAddressError !==
+                                                          false)) ||
                                               tokenIdQueryError ||
                                               isSending
                                     }
@@ -4614,7 +4676,9 @@ const SendXec: React.FC = () => {
                                           (isBip21TokenSend(
                                               parsedAddressInput,
                                           ) &&
-                                              tokenError !== false) ||
+                                              (tokenError !== false ||
+                                                  sendAddressError !==
+                                                      false)) ||
                                           tokenIdQueryError
                                 }
                                 onClick={

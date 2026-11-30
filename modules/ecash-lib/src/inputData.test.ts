@@ -5,7 +5,13 @@
 import { expect } from 'chai';
 import { Script } from './script.js';
 import { pushBytesOp } from './op.js';
-import { OP_CHECKSIGVERIFY, OP_EQUAL, OP_EQUALVERIFY } from './opcode.js';
+import {
+    OP_CHECKSIGVERIFY,
+    OP_DUP,
+    OP_EQUAL,
+    OP_EQUALVERIFY,
+    OP_HASH160,
+} from './opcode.js';
 import { Address } from './address/address.js';
 import { shaRmd160 } from './hash.js';
 import { fromHex } from './io/hex.js';
@@ -129,5 +135,71 @@ describe('inputData', () => {
         expect(decoded!.lokadId).to.deep.equal(lokad);
         expect(decoded!.data).to.deep.equal(data);
         expect(decoded!.address).to.equal(expectedAddr);
+    });
+
+    it('decodeInputData accepts a redeem script bound to the pubkey hash', () => {
+        const lokad = strToBytes('utf8');
+        const data = strToBytes('thisisatest');
+        const pk = fromHex(
+            '02' +
+                '0123456789012345678901234567890123456789012345678901234567890123',
+        );
+        const pkh = shaRmd160(pk);
+        const expectedAddr = Address.p2pkh(pkh).toString();
+        const redeemScript = Script.fromOps([
+            OP_DUP,
+            OP_HASH160,
+            pushBytesOp(pkh),
+            OP_EQUALVERIFY,
+            OP_CHECKSIGVERIFY,
+            pushBytesOp(data),
+            OP_EQUALVERIFY,
+            pushBytesOp(lokad),
+            OP_EQUAL,
+        ]);
+        const scriptSig = Script.fromOps([
+            pushBytesOp(lokad),
+            pushBytesOp(data),
+            pushBytesOp(new Uint8Array(65)),
+            pushBytesOp(pk),
+            pushBytesOp(redeemScript.bytecode),
+        ]);
+
+        const decoded = decodeInputData(scriptSig.bytecode);
+        expect(decoded).to.not.equal(undefined);
+        expect(decoded!.lokadId).to.deep.equal(lokad);
+        expect(decoded!.data).to.deep.equal(data);
+        expect(decoded!.address).to.equal(expectedAddr);
+    });
+
+    it('decodeInputData returns undefined when the pubkey does not hash to the embedded pkh', () => {
+        const lokad = strToBytes('utf8');
+        const data = strToBytes('thisisatest');
+        const pk = fromHex(
+            '02' +
+                '0123456789012345678901234567890123456789012345678901234567890123',
+        );
+        const otherPkh = new Uint8Array(20);
+        otherPkh[0] = 0x01;
+        const redeemScript = Script.fromOps([
+            OP_DUP,
+            OP_HASH160,
+            pushBytesOp(otherPkh),
+            OP_EQUALVERIFY,
+            OP_CHECKSIGVERIFY,
+            pushBytesOp(data),
+            OP_EQUALVERIFY,
+            pushBytesOp(lokad),
+            OP_EQUAL,
+        ]);
+        const scriptSig = Script.fromOps([
+            pushBytesOp(lokad),
+            pushBytesOp(data),
+            pushBytesOp(new Uint8Array(65)),
+            pushBytesOp(pk),
+            pushBytesOp(redeemScript.bytecode),
+        ]).bytecode;
+
+        expect(decodeInputData(scriptSig)).to.equal(undefined);
     });
 });

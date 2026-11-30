@@ -3094,6 +3094,94 @@ describe('Support functions', () => {
                 'p2shInputData is not supported when the token tx would exceed the broadcast limit. Use p2shInputData only for sends that fit within a single tx.',
             );
         });
+        it('Throws before building a prep tx when p2shInputData redeem script exceeds 520 bytes', async () => {
+            const mockChronik = new MockChronikClient();
+            const testWallet = Wallet.fromSk(
+                DUMMY_SK,
+                mockChronik as unknown as ChronikClient,
+            );
+            mockChronik.setBlockchainInfo({
+                tipHash: DUMMY_TIPHASH,
+                tipHeight: DUMMY_TIPHEIGHT,
+            });
+            mockChronik.setUtxosByAddress(DUMMY_ADDRESS, [
+                { ...DUMMY_UTXO, sats: 100_000n },
+            ]);
+            await testWallet.sync();
+
+            const action = {
+                outputs: [
+                    {
+                        sats: 546n,
+                        script: MOCK_DESTINATION_SCRIPT,
+                    },
+                ],
+                p2shInputData: {
+                    lokad: strToBytes('INP1'),
+                    data: new Uint8Array(500),
+                },
+            };
+            const utxoCount = testWallet.utxos.length;
+            const balanceSats = testWallet.balanceSats;
+            let txs: undefined | { length: number };
+            expect(() => {
+                txs = testWallet.action(action).build().txs;
+            }).to.throw(/520-byte push limit/);
+            expect(txs).to.equal(undefined);
+            expect(testWallet.utxos).to.have.length(utxoCount);
+            expect(testWallet.balanceSats).to.equal(balanceSats);
+        });
+        it('Throws before building Tx1 when Tx2 OP_RETURN exceeds the OP_RETURN limit', async () => {
+            const mockChronik = new MockChronikClient();
+            const testWallet = Wallet.fromSk(
+                DUMMY_SK,
+                mockChronik as unknown as ChronikClient,
+            );
+            mockChronik.setBlockchainInfo({
+                tipHash: DUMMY_TIPHASH,
+                tipHeight: DUMMY_TIPHEIGHT,
+            });
+            const tokenId = DUMMY_TOKENID_ALP_TOKEN_TYPE_STANDARD;
+            mockChronik.setUtxosByAddress(DUMMY_ADDRESS, [
+                getDummyAlpUtxo(50n, tokenId),
+                { ...DUMMY_UTXO, sats: 100_000n },
+            ]);
+            await testWallet.sync();
+
+            const action = {
+                outputs: [
+                    { sats: 0n },
+                    {
+                        sats: 546n,
+                        script: MOCK_DESTINATION_SCRIPT,
+                        tokenId,
+                        atoms: 1n,
+                        isMintBaton: false,
+                    },
+                ],
+                tokenActions: [
+                    {
+                        type: 'SEND',
+                        tokenId,
+                        tokenType: ALP_TOKEN_TYPE_STANDARD,
+                    },
+                    { type: 'DATA', data: new Uint8Array(200) },
+                ] as payment.TokenAction[],
+                p2shInputData: {
+                    lokad: strToBytes('INP1'),
+                    data: strToBytes('ok'),
+                },
+            };
+            const utxoCount = testWallet.utxos.length;
+            const balanceSats = testWallet.balanceSats;
+            let txs: undefined | { length: number };
+            expect(() => {
+                txs = testWallet.action(action).build().txs;
+            }).to.throw(/OP_RETURN limit/);
+            expect(txs).to.equal(undefined);
+            expect(testWallet.utxos).to.have.length(utxoCount);
+            expect(testWallet.balanceSats).to.equal(balanceSats);
+        });
         it('With ignoredTokenIds, does not select UTXOs for the ignored tokens even if the action requires them', () => {
             const action = {
                 outputs: [

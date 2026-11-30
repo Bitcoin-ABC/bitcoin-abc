@@ -36,8 +36,10 @@ import {
     ALL_BIP143,
     MAX_TX_SERSIZE,
     OP_CHECKSIGVERIFY,
+    OP_DUP,
     OP_EQUAL,
     OP_EQUALVERIFY,
+    OP_HASH160,
     OP_RETURN,
     entropyToMnemonic,
 } from 'ecash-lib';
@@ -1150,6 +1152,10 @@ describe('HD Wallet can build and broadcast on regtest', () => {
         const mainTx = await chronik.tx(mainTxid);
 
         const dataPrepScript = Script.fromOps([
+            OP_DUP,
+            OP_HASH160,
+            pushBytesOp(slpWallet.pkh),
+            OP_EQUALVERIFY,
             OP_CHECKSIGVERIFY,
             pushBytesOp(data),
             OP_EQUALVERIFY,
@@ -1162,7 +1168,7 @@ describe('HD Wallet can build and broadcast on regtest', () => {
         expect(dataPrepTx.outputs[1].outputScript).to.equal(
             expectedP2shScript.toHex(),
         );
-        expect(dataPrepTx.outputs[1].sats).to.equal(833n);
+        expect(dataPrepTx.outputs[1].sats).to.equal(857n);
         expect(dataPrepTx.tokenEntries).to.have.length(1);
         expect(dataPrepTx.tokenEntries[0].txType).to.equal('SEND');
         expect(mainTx.tokenEntries).to.have.length(1);
@@ -1225,6 +1231,10 @@ describe('HD Wallet can build and broadcast on regtest', () => {
         const mainTx = await chronik.tx(mainTxid);
 
         const dataPrepScript = Script.fromOps([
+            OP_DUP,
+            OP_HASH160,
+            pushBytesOp(xecWallet.pkh),
+            OP_EQUALVERIFY,
             OP_CHECKSIGVERIFY,
             pushBytesOp(p2shInputData.data),
             OP_EQUALVERIFY,
@@ -1237,7 +1247,7 @@ describe('HD Wallet can build and broadcast on regtest', () => {
         expect(dataPrepTx.outputs[0].outputScript).to.equal(
             expectedP2shScript.toHex(),
         );
-        expect(dataPrepTx.outputs[0].sats).to.equal(789n);
+        expect(dataPrepTx.outputs[0].sats).to.equal(813n);
 
         expect(mainTx.outputs[0].sats).to.equal(0n);
         expect(mainTx.outputs[0].outputScript).to.equal(opReturnScript.toHex());
@@ -1337,6 +1347,10 @@ describe('HD Wallet can build and broadcast on regtest', () => {
         const mainTx = await chronik.tx(mainTxid);
 
         const dataPrepScript = Script.fromOps([
+            OP_DUP,
+            OP_HASH160,
+            pushBytesOp(alpWallet.pkh),
+            OP_EQUALVERIFY,
             OP_CHECKSIGVERIFY,
             pushBytesOp(p2shInputData.data),
             OP_EQUALVERIFY,
@@ -1349,7 +1363,7 @@ describe('HD Wallet can build and broadcast on regtest', () => {
         expect(dataPrepTx.outputs[1].outputScript).to.equal(
             expectedP2shScript.toHex(),
         );
-        expect(dataPrepTx.outputs[1].sats).to.equal(850n);
+        expect(dataPrepTx.outputs[1].sats).to.equal(874n);
 
         expect(mainTx.tokenEntries).to.have.length(1);
         expect(mainTx.tokenEntries[0].txType).to.equal('SEND');

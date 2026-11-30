@@ -6,6 +6,13 @@ import BigNumber from 'bignumber.js';
 import { toXec, toSatoshis, xecToNanoSatoshis, SlpDecimals } from 'wallet';
 import { isValidCashAddress } from 'ecashaddrjs';
 import { mnemonicToEntropy } from 'ecash-lib';
+import {
+    ALP_TOKEN_TYPE_STANDARD,
+    OP_RETURN_MAX_BYTES,
+    alpSend,
+    emppScript,
+    fromHex,
+} from 'ecash-lib';
 import * as englishWordlist from 'ecash-lib/wordlists/english.json';
 import CashtabSettings, {
     cashtabSettingsValidation,
@@ -755,6 +762,42 @@ export const getEmppRawError = (
 };
 
 /**
+ * Error when an ALP SEND plus firma / empp_raw DATA pushes would exceed the
+ * relay OP_RETURN size. input_data_raw is not part of that OP_RETURN.
+ * Amounts do not change the encoded size, so each recipient is 1 atom.
+ * The parser does not know whether the wallet will add a token-change
+ * output, so the estimate reserves one extra recipient (6 bytes).
+ * @param tokenId ALP token id
+ * @param recipientCount number of token recipient outputs in the SEND,
+ *        not counting a possible change output
+ * @param dataPushesHex firma and empp_raw pushes, in send order
+ */
+export const getCombinedAlpOpReturnError = (
+    tokenId: string,
+    recipientCount: number,
+    dataPushesHex: string[],
+): false | string => {
+    if (dataPushesHex.length === 0 || !isValidTokenId(tokenId)) {
+        return false;
+    }
+    const outputCount = Math.max(recipientCount, 1) + 1;
+    const atoms = Array.from({ length: outputCount }, () => 1n);
+    try {
+        const script = emppScript([
+            alpSend(tokenId, ALP_TOKEN_TYPE_STANDARD.number, atoms),
+            ...dataPushesHex.map(hex => fromHex(hex)),
+        ]);
+        if (script.bytecode.length > OP_RETURN_MAX_BYTES) {
+            return `Combined ALP OP_RETURN is ${script.bytecode.length} bytes, which exceeds the ${OP_RETURN_MAX_BYTES}-byte OP_RETURN limit`;
+        }
+    } catch (err) {
+        console.error(err);
+        return 'Invalid ALP OP_RETURN';
+    }
+    return false;
+};
+
+/**
  * Test a bip21 op_return_raw param to see if an eCash node will accept it
  * @param opReturnRaw
  */
@@ -1103,6 +1146,43 @@ export function parseAddressInput(
                         parsedAddressInput.queryString.error;
                 }
                 return parsedAddressInput;
+            }
+
+            const dataPushesHex: string[] = [];
+            if (
+                parsedAddressInput.firma?.error === false &&
+                typeof parsedAddressInput.firma.value === 'string'
+            ) {
+                dataPushesHex.push(parsedAddressInput.firma.value);
+            }
+            if (
+                parsedAddressInput.empp_raw?.error === false &&
+                typeof parsedAddressInput.empp_raw.value === 'string'
+            ) {
+                dataPushesHex.push(parsedAddressInput.empp_raw.value);
+            }
+            if (
+                dataPushesHex.length > 0 &&
+                parsedAddressInput.token_id?.error === false &&
+                typeof parsedAddressInput.token_id.value === 'string'
+            ) {
+                const recipientCount = Math.max(
+                    (seenBaseTokenQty ? 1 : 0) + additionalTokenOutputs.length,
+                    1,
+                );
+                const combinedOpReturnError = getCombinedAlpOpReturnError(
+                    parsedAddressInput.token_id.value,
+                    recipientCount,
+                    dataPushesHex,
+                );
+                if (typeof combinedOpReturnError === 'string') {
+                    if (parsedAddressInput.empp_raw?.error === false) {
+                        parsedAddressInput.empp_raw.error =
+                            combinedOpReturnError;
+                    } else if (parsedAddressInput.firma?.error === false) {
+                        parsedAddressInput.firma.error = combinedOpReturnError;
+                    }
+                }
             }
         } else if (addrParams.has('token_decimalized_qty')) {
             // This is an invalid bip21 token tx

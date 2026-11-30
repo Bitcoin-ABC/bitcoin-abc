@@ -49,6 +49,8 @@ import {
     OP_EQUAL,
     OP_EQUALVERIFY,
     OP_CHECKSIGVERIFY,
+    OP_DUP,
+    OP_HASH160,
     flagSignature,
     UnsignedTxInput,
 } from 'ecash-lib';
@@ -115,6 +117,12 @@ const DUMMY_PRELIMINARY_TXID = '99'.repeat(32);
  * consolidation tx above max ser size; 708 is the largest that works.
  */
 export const CONSOLIDATE_UTXOS_BATCHSIZE = 708;
+
+/**
+ * Max bytes of one script push. The input-data redeem script is pushed
+ * whole in the spending scriptSig, so a longer script cannot be relayed.
+ */
+const MAX_REDEEM_SCRIPT_PUSH_BYTES = 520;
 
 /**
  * Stable `code` on {@link MaxTxSersizeError} for programmatic handling (e.g. UI, logging).
@@ -955,7 +963,7 @@ export class WalletAction {
      * Build chained txs for action.p2shInputData.
      * Tx 1 (data prep) sends XEC or tokens to P2SH whose redeem script encodes the data.
      * Tx 2 spends that P2SH (data in input). Works for any tx type (XEC-only, SLP, ALP).
-     * Redeem script includes sender pubkey, so P2PKH address derivable from input.
+     * The redeem script commits to the sender pubkey hash, so only that key can spend it.
      */
     private _buildP2shInputDataChained(sighash = ALL_BIP143): BuiltAction {
         const { tokenActions, outputs, p2shInputData } = this.action;
@@ -980,43 +988,84 @@ export class WalletAction {
         const dustSats = this.action.dustSats || DEFAULT_DUST_SATS;
         const feePerKb = this.action.feePerKb || DEFAULT_FEE_SATS_PER_KB;
 
+        const spendingWallet = this._wallet as Wallet;
+        const senderKeypair = spendingWallet.getKeypairForAddress(
+            spendingWallet.address,
+        );
+        if (
+            typeof senderKeypair === 'undefined' ||
+            senderKeypair.pkh.length !== 20
+        ) {
+            throw new Error(
+                'Wallet has no pubkey hash for p2sh input-data redeem script',
+            );
+        }
+
         /**
-         * Redeem script follows ecash-agora ad script pattern (partial.ts adScript)
-         * for chronik indexing. Agora: covenantConsts, OP_SPLIT, OP_NIP, OP_CHECKSIGVERIFY,
-         * covenantVariant OP_EQUALVERIFY, lokad OP_EQUAL. We omit covenant variant.
+         * Redeem script follows the ecash-agora ad script shape for chronik
+         * lokad indexing, and commits to the sender pubkey hash so the prep
+         * output cannot be taken by someone who only knows lokad and data.
          *
          * scriptSig = <lokad> <data> <sig> <pubkey> <redeemScript>
-         * Stack: [lokad, data, sig, pubkey]. OP_CHECKSIGVERIFY consumes sig,pubkey (no push).
+         * Stack: [lokad, data, sig, pubkey].
+         * OP_DUP OP_HASH160 <pkh> OP_EQUALVERIFY checks pubkey.
+         * OP_CHECKSIGVERIFY consumes sig and pubkey.
          * pushBytes(data) OP_EQUALVERIFY, pushBytes(lokad) OP_EQUAL.
          */
         const dataPrepScript = Script.fromOps([
+            OP_DUP,
+            OP_HASH160,
+            pushBytesOp(senderKeypair.pkh),
+            OP_EQUALVERIFY,
             OP_CHECKSIGVERIFY,
             pushBytesOp(data),
             OP_EQUALVERIFY,
             pushBytesOp(lokad),
             OP_EQUAL,
         ]);
+        if (dataPrepScript.bytecode.length > MAX_REDEEM_SCRIPT_PUSH_BYTES) {
+            throw new Error(
+                `p2shInputData redeem script is ${dataPrepScript.bytecode.length} bytes, which exceeds the ${MAX_REDEEM_SCRIPT_PUSH_BYTES}-byte push limit`,
+            );
+        }
         const dataPrepP2sh = Script.p2sh(shaRmd160(dataPrepScript.bytecode));
 
         const dataPrepSignatory = (ecc: Ecc, input: UnsignedTxInput) => {
-            const preimage = input.sigHashPreimage(ALL_BIP143);
+            const preimage = input.sigHashPreimage(sighash);
             const sighashBytes = sha256d(preimage.bytes);
-            const hdWallet = this._wallet as Wallet;
-            const keypair = hdWallet.getKeypairForAddress(hdWallet.address);
-            if (!keypair?.sk) {
+            if (typeof senderKeypair.sk === 'undefined') {
                 throw new Error('Wallet has no sk for data prep signatory');
             }
             const sig = flagSignature(
-                ecc.schnorrSign(keypair.sk, sighashBytes),
+                ecc.schnorrSign(senderKeypair.sk, sighashBytes),
                 sighash,
             );
             return Script.fromOps([
                 pushBytesOp(lokad),
                 pushBytesOp(data),
                 pushBytesOp(sig),
-                pushBytesOp(keypair.pk),
+                pushBytesOp(senderKeypair.pk),
                 pushBytesOp(preimage.redeemScript.bytecode),
             ]);
+        };
+
+        const throwIfTx2OpReturnExceedsLimit = (
+            txOutputs: TxBuilderOutput[],
+        ) => {
+            for (const output of txOutputs) {
+                const script =
+                    output instanceof Script ? output : output.script;
+                const bytecode = script.bytecode;
+                if (
+                    bytecode.length > 0 &&
+                    bytecode[0] === OP_RETURN &&
+                    bytecode.length > OP_RETURN_MAX_BYTES
+                ) {
+                    throw new Error(
+                        `Tx2 OP_RETURN is ${bytecode.length} bytes, which exceeds the ${OP_RETURN_MAX_BYTES}-byte OP_RETURN limit`,
+                    );
+                }
+            }
         };
 
         let tx2Outputs: TxBuilderOutput[];
@@ -1064,6 +1113,7 @@ export class WalletAction {
                     script: o.script as Script,
                 })),
             ];
+            throwIfTx2OpReturnExceedsLimit(tx2Outputs);
             const dummyTx2 = new TxBuilder({
                 inputs: [
                     {
@@ -1143,6 +1193,7 @@ export class WalletAction {
                 sats: (o.sats ?? 0n) as bigint,
                 script: o.script as Script,
             }));
+            throwIfTx2OpReturnExceedsLimit(tx2Outputs);
             const dummyTx2 = new TxBuilder({
                 inputs: [
                     {

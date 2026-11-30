@@ -1372,9 +1372,9 @@ describe('<SendXec /> rendered with params in URL', () => {
             screen.queryByText(`Error querying token info for ${token_id}`),
         ).not.toBeInTheDocument();
 
-        // BIP21 token URLs have a query string, so Advanced (empp_raw textarea and
-        // "Parsed empp_raw" preview) is not shown. empp_raw is still applied from the URL when sending.
-        expect(screen.queryByText('Parsed empp_raw')).not.toBeInTheDocument();
+        // BIP21 token URLs have a query string, so the Advanced editor stays hidden.
+        // The parsed empp_raw from the URL is shown on the send screen.
+        expect(screen.getByText('Parsed empp_raw')).toBeInTheDocument();
         expect(
             screen.queryByPlaceholderText(
                 /Enter raw hex EMPP push \(max 100 bytes\)/,
