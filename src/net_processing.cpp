@@ -516,9 +516,16 @@ struct Peer {
                                                  0.000001};
         std::chrono::microseconds m_next_inv_send_time{0};
 
+        /**
+         * Protects sharedProofs and lastSharedProofsUpdate. These are accessed
+         * from both the message-processing thread and the Avalanche periodic
+         * networking scheduler, which take disjoint outer locks.
+         */
+        mutable Mutex m_shared_proofs_mutex;
         RadixTree<const avalanche::Proof, avalanche::ProofRadixTreeAdapter>
-            sharedProofs;
-        std::atomic<std::chrono::seconds> lastSharedProofsUpdate{0s};
+            sharedProofs GUARDED_BY(m_shared_proofs_mutex);
+        std::chrono::seconds
+            lastSharedProofsUpdate GUARDED_BY(m_shared_proofs_mutex){0s};
         std::atomic<bool> compactproofs_requested{false};
     };
 
@@ -2317,10 +2324,12 @@ void PeerManagerImpl::AvalanchePeriodicNetworking(CScheduler &scheduler) const {
             return;
         }
         // If a proof radix tree timed out, cleanup
-        if (peer->m_proof_relay &&
-            now > (peer->m_proof_relay->lastSharedProofsUpdate.load() +
-                   AVALANCHE_AVAPROOFS_TIMEOUT)) {
-            peer->m_proof_relay->sharedProofs = {};
+        if (peer->m_proof_relay) {
+            LOCK(peer->m_proof_relay->m_shared_proofs_mutex);
+            if (now > (peer->m_proof_relay->lastSharedProofsUpdate +
+                       AVALANCHE_AVAPROOFS_TIMEOUT)) {
+                peer->m_proof_relay->sharedProofs = {};
+            }
         }
     });
 
@@ -7129,15 +7138,19 @@ void PeerManagerImpl::ProcessMessage(
         // Only accept a getavaproofs every GETAVAPROOFS_INTERVAL at most
         peer->m_next_getavaproofs = now + GETAVAPROOFS_INTERVAL;
 
-        peer->m_proof_relay->lastSharedProofsUpdate = now;
-
-        peer->m_proof_relay->sharedProofs =
+        // Snapshot without holding m_shared_proofs_mutex (avoids lock order
+        // issues with the peer manager).
+        auto shareableProofs =
             m_avalanche->withPeerManager([&](const avalanche::PeerManager &pm) {
                 return pm.getShareableProofsSnapshot();
             });
 
-        avalanche::CompactProofs compactProofs(
-            peer->m_proof_relay->sharedProofs);
+        avalanche::CompactProofs compactProofs(shareableProofs);
+        {
+            LOCK(peer->m_proof_relay->m_shared_proofs_mutex);
+            peer->m_proof_relay->lastSharedProofsUpdate = now;
+            peer->m_proof_relay->sharedProofs = std::move(shareableProofs);
+        }
         MakeAndPushMessage(pfrom, NetMsgType::AVAPROOFS, compactProofs);
 
         return;
@@ -7290,23 +7303,32 @@ void PeerManagerImpl::ProcessMessage(
         avalanche::ProofsRequest proofreq;
         vRecv >> proofreq;
 
-        auto requestedIndiceIt = proofreq.indices.begin();
-        uint32_t treeIndice = 0;
-        peer->m_proof_relay->sharedProofs.forEachLeaf([&](const auto &proof) {
-            if (requestedIndiceIt == proofreq.indices.end()) {
-                // No more indice to process
-                return false;
-            }
+        // Collect proofs under the lock, then send without holding it.
+        std::vector<avalanche::ProofRef> proofsToSend;
+        {
+            LOCK(peer->m_proof_relay->m_shared_proofs_mutex);
+            auto requestedIndiceIt = proofreq.indices.begin();
+            uint32_t treeIndice = 0;
+            peer->m_proof_relay->sharedProofs.forEachLeaf(
+                [&](const auto &proof) {
+                    if (requestedIndiceIt == proofreq.indices.end()) {
+                        // No more indice to process
+                        return false;
+                    }
 
-            if (treeIndice++ == *requestedIndiceIt) {
-                MakeAndPushMessage(pfrom, NetMsgType::AVAPROOF, *proof);
-                requestedIndiceIt++;
-            }
+                    if (treeIndice++ == *requestedIndiceIt) {
+                        proofsToSend.push_back(proof);
+                        requestedIndiceIt++;
+                    }
 
-            return true;
-        });
+                    return true;
+                });
 
-        peer->m_proof_relay->sharedProofs = {};
+            peer->m_proof_relay->sharedProofs = {};
+        }
+        for (const auto &proof : proofsToSend) {
+            MakeAndPushMessage(pfrom, NetMsgType::AVAPROOF, *proof);
+        }
         return;
     }
 
