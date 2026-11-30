@@ -37,8 +37,9 @@ import traceback
 import weakref
 from abc import ABC, abstractmethod
 from collections import defaultdict
+from collections.abc import Callable
 from datetime import datetime
-from typing import Any
+from typing import Any, ParamSpec, TypeVar
 
 from .constants import POSIX_DATA_DIR, PROJECT_NAME_NO_SPACES
 from .i18n import _, ngettext
@@ -228,16 +229,20 @@ def constant_time_compare(val1, val2) -> bool:
     return hmac.compare_digest(to_bytes(val1, "utf8"), to_bytes(val2, "utf8"))
 
 
+P = ParamSpec("P")
+T = TypeVar("T")
+
+
 # decorator that prints execution time
-def profiler(func):
-    def do_profile(args, kw_args):
+def profiler(func: Callable[P, T]) -> Callable[P, T]:
+    def do_profile(*args: P.args, **kw_args: P.kwargs) -> T:
         t0 = time.time()
         o = func(*args, **kw_args)
         t = time.time() - t0
         print_error("[profiler]", func.__qualname__, "%.4f" % t)
         return o
 
-    return lambda *args, **kw_args: do_profile(args, kw_args)
+    return do_profile
 
 
 def ensure_sparse_file(filename) -> None:
