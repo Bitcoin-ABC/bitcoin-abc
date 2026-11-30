@@ -1463,20 +1463,27 @@ void Processor::clearInflightRequests(
         return;
     }
 
-    auto voteRecordsReadView = voteRecords.getReadView();
-    for (const auto &inflightRequest : inflightRequests) {
-        auto item = getVoteItemFromInv(inflightRequest.first);
-
-        if (isNull(item)) {
-            continue;
+    // getVoteItemFromInv() may acquire cs_main, the mempool lock or
+    // cs_peerManager, so get the items before taking the vote records lock.
+    std::vector<std::pair<AnyVoteItem, uint8_t>> items;
+    items.reserve(inflightRequests.size());
+    for (const auto &[inv, count] : inflightRequests) {
+        auto item = getVoteItemFromInv(inv);
+        if (!isNull(item)) {
+            items.emplace_back(std::move(item), count);
         }
+    }
 
+    // The items might have been removed from the vote records in the meantime,
+    // in which case they are skipped.
+    auto voteRecordsReadView = voteRecords.getReadView();
+    for (const auto &[item, count] : items) {
         auto it = voteRecordsReadView->find(item);
         if (it == voteRecordsReadView.end()) {
             continue;
         }
 
-        it->second.clearInflightRequest(inflightRequest.second);
+        it->second.clearInflightRequest(count);
     }
 }
 
