@@ -993,14 +993,9 @@ void Processor::cleanupStakingRewards(const int minHeight) {
 
     {
         LOCK(cs_stakingRewards);
-        // std::erase_if is only defined since C++20
-        for (auto it = stakingRewards.begin(); it != stakingRewards.end();) {
-            if (it->second.blockheight < minHeight) {
-                it = stakingRewards.erase(it);
-            } else {
-                ++it;
-            }
-        }
+        std::erase_if(stakingRewards, [minHeight](const auto &entry) {
+            return entry.second.blockheight < minHeight;
+        });
     }
 
     WITH_LOCK(cs_peerManager,
