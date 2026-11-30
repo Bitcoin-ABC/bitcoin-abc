@@ -395,6 +395,20 @@ export class AgoraPartial {
             numAtomsTruncBytes++;
         }
 
+        // OP_NUM2BIN fails when the value is >= 2^(8*width - 1). Keep
+        // truncating until truncAtoms fits in the positive range of the width
+        // this offer will actually use. At max truncation the script strips
+        // the sign byte, so stop there even if the 3-byte sign bit is set.
+        const numSerBytes = params.tokenProtocol === 'SLP' ? 8n : 6n;
+        while (numAtomsTruncBytes < BigInt(maxTokenTruncBytes)) {
+            const serBytes = numSerBytes - numAtomsTruncBytes;
+            if (truncAtoms < 1n << (8n * serBytes - 1n)) {
+                break;
+            }
+            truncAtoms >>= 8n;
+            numAtomsTruncBytes++;
+        }
+
         // Required sats to fully accept the trade (rounded down)
         const requiredSats =
             (params.offeredAtoms * params.priceNanoSatsPerAtom) / 1000000000n;

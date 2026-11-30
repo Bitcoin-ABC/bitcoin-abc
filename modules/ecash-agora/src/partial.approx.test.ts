@@ -1206,6 +1206,60 @@ describe('Agora Partial Param Approximation', () => {
         );
     });
 
+    it('AgoraPartial.approximateParams 546 for 1sat/token 64-bit default', () => {
+        const offeredAtoms = 546n;
+        const params = AgoraPartial.approximateParams({
+            offeredAtoms,
+            priceNanoSatsPerAtom: 1000000000n,
+            minAcceptedAtoms: offeredAtoms,
+            ...BASE_PARAMS_SLP,
+        });
+        expect(params.numAtomsTruncBytes).to.equal(0);
+        expect(params.truncAtoms).to.equal(offeredAtoms);
+        expect(params.offeredAtoms()).to.equal(offeredAtoms);
+        expect(() => params.script()).not.to.throw();
+    });
+
+    const expectNum2BinSignBitTruncated = (
+        tokenProtocol: 'ALP' | 'SLP',
+        offeredAtoms: bigint,
+        expectedTruncBytes: number,
+    ) => {
+        const params = AgoraPartial.approximateParams(
+            {
+                offeredAtoms,
+                priceNanoSatsPerAtom: 1000000000n,
+                minAcceptedAtoms: offeredAtoms,
+                ...(tokenProtocol === 'SLP'
+                    ? BASE_PARAMS_SLP
+                    : BASE_PARAMS_ALP),
+            },
+            64n,
+        );
+        expect(params.numAtomsTruncBytes).to.equal(expectedTruncBytes);
+        const clearedLowBytes =
+            params.truncAtoms << BigInt(8 * params.numAtomsTruncBytes);
+        expect(params.offeredAtoms()).to.equal(clearedLowBytes);
+        expect(params.offeredAtoms() <= offeredAtoms).to.equal(true);
+        expect(() => params.script()).not.to.throw();
+    };
+
+    it('AgoraPartial.approximateParams ALP 2^47 truncates past the NUM2BIN sign bit', () => {
+        expectNum2BinSignBitTruncated('ALP', 0x800000000000n, 3);
+    });
+
+    it('AgoraPartial.approximateParams ALP 2^48-1 truncates past the NUM2BIN sign bit', () => {
+        expectNum2BinSignBitTruncated('ALP', 0xffffffffffffn, 3);
+    });
+
+    it('AgoraPartial.approximateParams SLP 2^63 truncates past the NUM2BIN sign bit', () => {
+        expectNum2BinSignBitTruncated('SLP', 0x8000000000000000n, 5);
+    });
+
+    it('AgoraPartial.approximateParams SLP 2^64-1 truncates past the NUM2BIN sign bit', () => {
+        expectNum2BinSignBitTruncated('SLP', 0xffffffffffffffffn, 5);
+    });
+
     it('AgoraPartial.approximateParams failure', () => {
         expect(() =>
             AgoraPartial.approximateParams(
