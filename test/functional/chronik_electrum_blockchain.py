@@ -225,6 +225,7 @@ class ChronikElectrumBlockchain(BitcoinTestFramework):
                     "confirmations": 201,
                     "blocktime": TIME_GENESIS_BLOCK,
                     "time": 0,
+                    "avalanche_finalized": False,
                 },
             )
 
@@ -286,6 +287,7 @@ class ChronikElectrumBlockchain(BitcoinTestFramework):
                 ],
                 "confirmations": 0,
                 "time": now,
+                "avalanche_finalized": False,
             },
         )
 
@@ -332,6 +334,7 @@ class ChronikElectrumBlockchain(BitcoinTestFramework):
                 "confirmations": 1,
                 "blocktime": now,
                 "time": now,
+                "avalanche_finalized": False,
             },
         )
 

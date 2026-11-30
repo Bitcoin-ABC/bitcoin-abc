@@ -2261,6 +2261,7 @@ impl ChronikElectrumRPCBlockchainEndpoint {
                 "vout": outputs,
                 "confirmations": 0,
                 "time": tx.time_first_seen,
+                "avalanche_finalized": tx.is_final,
             }));
         }
 
@@ -2282,6 +2283,7 @@ impl ChronikElectrumRPCBlockchainEndpoint {
             "confirmations": confirmations,
             "blocktime": block.timestamp,
             "time": tx.time_first_seen,
+            "avalanche_finalized": tx.is_final,
         }))
     }
 
