@@ -182,13 +182,6 @@ static constexpr auto BLOCK_STALLING_TIMEOUT_MAX{64s};
  */
 static const int MAX_CMPCTBLOCK_DEPTH = 5;
 /**
- * Maximum depth of blocks we're willing to respond to GETBLOCKTXN requests
- * for.
- */
-static const int MAX_BLOCKTXN_DEPTH = 10;
-static_assert(MAX_BLOCKTXN_DEPTH <= MIN_BLOCKS_TO_KEEP,
-              "MAX_BLOCKTXN_DEPTH too high");
-/**
  * Size of the "block download window": how far ahead of our current height do
  * we fetch? Larger windows tolerate larger download speed differences between
  * peer, but increase the potential degree of disordering of blocks on disk
@@ -5516,7 +5509,6 @@ void PeerManagerImpl::ProcessMessage(
             return;
         }
 
-        FlatFilePos block_pos{};
         {
             LOCK(cs_main);
 
@@ -5529,40 +5521,21 @@ void PeerManagerImpl::ProcessMessage(
                     pfrom.GetId());
                 return;
             }
-
-            if (pindex->nHeight >=
-                m_chainman.ActiveChain().Height() - MAX_BLOCKTXN_DEPTH) {
-                block_pos = pindex->GetBlockPos();
-            }
         }
 
-        if (!block_pos.IsNull()) {
-            CBlock block;
-            const bool ret{m_chainman.m_blockman.ReadBlock(block, block_pos)};
-            // If height is above MAX_BLOCKTXN_DEPTH then this block cannot get
-            // pruned after we release cs_main above, so this read should never
-            // fail.
-            if (!ret) {
-                LogError("getblocktxn: block read failed for block %s\n",
-                         req.blockhash.ToString());
-                // Nothing to do here
-                return;
-            }
-
-            SendBlockTransactions(pfrom, *peer, block, req);
-            return;
-        }
-
-        // If an older block is requested (should never happen in practice,
-        // but can happen in tests) send a block response instead of a
+        // If an old block is requested, send a block response instead of a
         // blocktxn response. Sending a full block response instead of a
         // small blocktxn response is preferable in the case where a peer
         // might maliciously send lots of getblocktxn requests to trigger
         // expensive disk reads, because it will require the peer to
         // actually receive all the data read from disk over the network.
+        // Note that it's possible for the tip to not be m_most_recent_block,
+        // but this is expected rare enough that it's fine to fallback to a
+        // full-block request in this case.
         LogDebug(BCLog::NET,
-                 "Peer %d sent us a getblocktxn for a block > %i deep\n",
-                 pfrom.GetId(), MAX_BLOCKTXN_DEPTH);
+                 "Peer %d sent us a getblocktxn for an old block %s; "
+                 "queueing a full-block request\n",
+                 pfrom.GetId(), req.blockhash.ToString());
         CInv inv;
         inv.type = MSG_BLOCK;
         inv.hash = req.blockhash;

@@ -664,43 +664,38 @@ class CompactBlocksTest(BitcoinTestFramework):
 
     def test_getblocktxn_handler(self, test_node):
         node = self.nodes[0]
-        # bitcoind will not send blocktxn responses for blocks whose height is
-        # more than 10 blocks deep.
-        MAX_GETBLOCKTXN_DEPTH = 10
+        # Only the cached tip gets a blocktxn response; older blocks get a full
+        # block.
         chain_height = node.getblockcount()
-        current_height = chain_height
-        while current_height >= chain_height - MAX_GETBLOCKTXN_DEPTH:
-            block_hash = node.getblockhash(current_height)
-            block = FromHex(CBlock(), node.getblock(block_hash, False))
+        tip_hash = node.getblockhash(chain_height)
+        tip = FromHex(CBlock(), node.getblock(tip_hash, False))
 
-            msg = msg_getblocktxn()
-            msg.block_txn_request = BlockTransactionsRequest(int(block_hash, 16), [])
-            num_to_request = random.randint(1, len(block.vtx))
-            msg.block_txn_request.from_absolute(
-                sorted(random.sample(range(len(block.vtx)), num_to_request))
+        msg = msg_getblocktxn()
+        msg.block_txn_request = BlockTransactionsRequest(int(tip_hash, 16), [])
+        num_to_request = random.randint(1, len(tip.vtx))
+        msg.block_txn_request.from_absolute(
+            sorted(random.sample(range(len(tip.vtx)), num_to_request))
+        )
+        test_node.send_without_ping(msg)
+        test_node.wait_until(lambda: "blocktxn" in test_node.last_message)
+
+        with p2p_lock:
+            assert_equal(
+                uint256_hex(
+                    test_node.last_message["blocktxn"].block_transactions.blockhash
+                ),
+                tip_hash,
             )
-            test_node.send_without_ping(msg)
-            test_node.wait_until(lambda: "blocktxn" in test_node.last_message)
+            all_indices = msg.block_txn_request.to_absolute()
+            for index in all_indices:
+                tx = test_node.last_message[
+                    "blocktxn"
+                ].block_transactions.transactions.pop(0)
+                assert_equal(tx.txid_int, tip.vtx[index].txid_int)
+            test_node.last_message.pop("blocktxn", None)
 
-            with p2p_lock:
-                assert_equal(
-                    uint256_hex(
-                        test_node.last_message["blocktxn"].block_transactions.blockhash
-                    ),
-                    block_hash,
-                )
-                all_indices = msg.block_txn_request.to_absolute()
-                for index in all_indices:
-                    tx = test_node.last_message[
-                        "blocktxn"
-                    ].block_transactions.transactions.pop(0)
-                    assert_equal(tx.txid_int, block.vtx[index].txid_int)
-                test_node.last_message.pop("blocktxn", None)
-            current_height -= 1
-
-        # Next request should send a full block response, as we're past the
-        # allowed depth for a blocktxn response.
-        block_hash = node.getblockhash(current_height)
+        # Next request should send a full block response.
+        block_hash = node.getblockhash(chain_height - 1)
         msg.block_txn_request = BlockTransactionsRequest(int(block_hash, 16), [0])
         with p2p_lock:
             test_node.last_message.pop("block", None)
