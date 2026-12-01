@@ -123,9 +123,6 @@ class ChronikWsTest(BitcoinTestFramework):
         # Now subscribe to blocks, we'll get block updates from now on
         chronik_sub_to_blocks(ws, node)
 
-        # Subscribe to all txs
-        chronik_sub_to_txs(ws_all, node)
-
         # Bump time so next blocks are mined with now as a time (instead of now
         # plus something to accommodate the MTP increase rule).
         now += 1000
@@ -341,6 +338,46 @@ class ChronikWsTest(BitcoinTestFramework):
         wallet = MiniWallet(node)
         tip = self.generate(wallet, 101)[-1]
         self.wait_until(lambda: has_finalized_tip(tip))
+
+        # Make sure chronik has processed the block finalization, so we don't
+        # get the related tx events after subscribing below
+        node.syncwithvalidationinterfacequeue()
+
+        # Subscribe to all txs. This is the only active tx subscription, check
+        # that we get the events for the block txs anyway.
+        chronik_sub_to_txs(ws_all, node)
+
+        tip = self.generate(wallet, 1)[0]
+        block_txids = node.getblock(tip)["tx"]
+        assert_recv_all_any_order(
+            ws_all,
+            [
+                pb.WsMsg(
+                    tx=pb.MsgTx(
+                        msg_type=pb.TX_CONFIRMED,
+                        txid=bytes.fromhex(txid)[::-1],
+                    )
+                )
+                for txid in block_txids
+            ],
+        )
+
+        self.wait_until(lambda: has_finalized_tip(tip))
+        assert_recv_all_any_order(
+            ws_all,
+            [
+                pb.WsMsg(
+                    tx=pb.MsgTx(
+                        msg_type=pb.TX_FINALIZED,
+                        txid=bytes.fromhex(txid)[::-1],
+                        finalization_reason=pb.TxFinalizationReason(
+                            finalization_type=pb.TX_FINALIZATION_REASON_POST_CONSENSUS
+                        ),
+                    )
+                )
+                for txid in block_txids
+            ],
+        )
 
         utxo = wallet.get_utxo()
         tx = wallet.create_self_transfer(utxo_to_spend=utxo)
