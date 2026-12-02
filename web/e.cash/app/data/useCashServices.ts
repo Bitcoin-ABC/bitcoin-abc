@@ -179,4 +179,22 @@ export const useCashServices: ServiceContent[] = [
       ],
     },
   },
+  {
+    id: "proofofwriting",
+    title: "Proof of Writing",
+    image: "/proofofwriting.png",
+    content: {
+      paragraphs: [
+        "A pay-per-read publishing platform where readers unlock articles with XEC and writers are paid directly, keeping 94% of every unlock. No subscriptions, no middlemen, no sign-up required.",
+        "Log in with your Cashtab wallet and post to the feed, publish and unlock articles, or create forum posts. Every action requires XEC.",
+      ],
+      buttons: [
+        {
+          text: "Start Writing",
+          href: "https://proofofwriting.com/",
+          variant: "gradient",
+        },
+      ],
+    },
+  },
 ];
