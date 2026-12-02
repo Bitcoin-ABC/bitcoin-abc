@@ -1,7 +1,7 @@
 # Chronik Electrum interface
 
 Starting with version 0.31.8, Chronik is fully compatible with the ElectrumX protocol up to version 1.4.1 and the Electrum Cash protocol up to version 1.4.5 over TCP, TLS, WS and WSS.
-Most changes from later Electrum Cash versions are also supported with the exception of the features that are not available to eCash.
+Starting with version 0.34.7, Chronik also supports the Electrum Cash protocol up to version 1.5.2, with the exception of the features that are not available to eCash.
 
 This makes it easy for existing software relying on other Electrum server implementations such as Fulcrum to migrate to eCash and Chronik.
 

@@ -78,7 +78,7 @@ use crate::{
 /// Minimum protocol version implemented by this server
 pub const ELECTRUM_PROTOCOL_MIN_VERSION: &str = "1.4";
 /// Maximum protocol version implemented by this server
-pub const ELECTRUM_PROTOCOL_MAX_VERSION: &str = "1.4.5";
+pub const ELECTRUM_PROTOCOL_MAX_VERSION: &str = "1.5.2";
 
 /// Chronik Electrum protocol
 #[derive(Clone, Copy, Debug)]
@@ -936,19 +936,19 @@ impl ChronikElectrumRPCServerEndpoint {
             get_optional_param!(params, 0, "client_name", json!(""))?;
         let client_protocol_versions =
             get_optional_param!(params, 1, "protocol_version", json!("1.4"))?;
-        let unsup_version_err = RPCError::CustomError(
-            1,
-            "Unsupported protocol version".to_string(),
-        );
-        match client_protocol_versions {
+        let unsup_version_err = || {
+            RPCError::CustomError(1, "Unsupported protocol version".to_string())
+        };
+        // The client sends either a [min, max] range of versions, or a single
+        // version string which is equivalent to a range with min == max.
+        let (min_version_str, max_version_str) = match client_protocol_versions
+        {
             Value::String(version_string) => {
-                if version_string != ELECTRUM_PROTOCOL_MIN_VERSION {
-                    return Err(unsup_version_err);
-                }
+                (version_string.clone(), version_string)
             }
             Value::Array(arr) => {
                 if arr.len() != 2 {
-                    return Err(unsup_version_err);
+                    return Err(unsup_version_err());
                 }
                 let bad_version_err = || {
                     RPCError::CustomError(
@@ -956,31 +956,46 @@ impl ChronikElectrumRPCServerEndpoint {
                         format!("Bad version tuple: {arr:?}"),
                     )
                 };
-                let min_version = Versioning::new(
-                    arr[0].as_str().ok_or_else(bad_version_err)?,
-                )
-                .ok_or_else(bad_version_err)?;
-                let max_version = Versioning::new(
-                    arr[1].as_str().ok_or_else(bad_version_err)?,
-                )
-                .ok_or_else(bad_version_err)?;
+                let min_version_str =
+                    arr[0].as_str().ok_or_else(bad_version_err)?.to_string();
+                let max_version_str =
+                    arr[1].as_str().ok_or_else(bad_version_err)?.to_string();
+                let min_version = Versioning::new(&min_version_str)
+                    .ok_or_else(bad_version_err)?;
+                let max_version = Versioning::new(&max_version_str)
+                    .ok_or_else(bad_version_err)?;
                 // Only allow versions in the correct order
                 if min_version > max_version {
                     return Err(bad_version_err());
                 }
-                let target_version =
-                    Versioning::new(ELECTRUM_PROTOCOL_MIN_VERSION).unwrap();
-                if target_version < min_version || target_version > max_version
-                {
-                    return Err(unsup_version_err);
-                }
+                (min_version_str, max_version_str)
             }
             _ => {
-                return Err(unsup_version_err);
+                return Err(unsup_version_err());
             }
         };
+        let min_version =
+            Versioning::new(&min_version_str).ok_or_else(unsup_version_err)?;
+        let max_version =
+            Versioning::new(&max_version_str).ok_or_else(unsup_version_err)?;
 
-        Ok(json!([get_version(), ELECTRUM_PROTOCOL_MIN_VERSION]))
+        // Negotiate the highest version supported by both the client and the
+        // server.
+        let server_min_version =
+            Versioning::new(ELECTRUM_PROTOCOL_MIN_VERSION).unwrap();
+        let server_max_version =
+            Versioning::new(ELECTRUM_PROTOCOL_MAX_VERSION).unwrap();
+        let negotiated_version = if max_version >= server_max_version {
+            ELECTRUM_PROTOCOL_MAX_VERSION.to_string()
+        } else {
+            max_version_str
+        };
+        let negotiated = Versioning::new(&negotiated_version).unwrap();
+        if negotiated < min_version || negotiated < server_min_version {
+            return Err(unsup_version_err());
+        }
+
+        Ok(json!([get_version(), negotiated_version]))
     }
 
     async fn features(&self, _params: Value) -> Result<Value, RPCError> {

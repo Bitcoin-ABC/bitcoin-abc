@@ -15,6 +15,7 @@ from test_framework.test_node import ErrorMatch
 from test_framework.util import assert_equal, chronikelectrum_port, get_cli_version
 
 ELECTRUM_PROTOCOL_VERSION = "1.4"
+ELECTRUM_PROTOCOL_MAX_VERSION = "1.5.2"
 
 
 class ChronikElectrumBasic(BitcoinTestFramework):
@@ -103,40 +104,50 @@ class ChronikElectrumBasic(BitcoinTestFramework):
         assert_equal(response.error, None)
 
     def test_server_version(self):
-        # We only support version "1.4" (exact match or within min-max range)
-        expected_success_response = [
-            f"{self.config['environment']['PACKAGE_NAME']} {get_cli_version(self, self.node)}",
-            ELECTRUM_PROTOCOL_VERSION,
-        ]
+        # We support the versions from 1.4 to 1.5.2, and negotiate the highest
+        # version supported by both the client and the server.
+        server_version = f"{self.config['environment']['PACKAGE_NAME']} {get_cli_version(self, self.node)}"
         # This is the usual call Electrum ABC will do, with a single version string
         assert_equal(
             self.client.server.version(
                 "Electrum ABC 1.2.3", ELECTRUM_PROTOCOL_VERSION
             ).result,
-            expected_success_response,
+            [server_version, ELECTRUM_PROTOCOL_VERSION],
         )
 
+        # A single version string is equivalent to a range with min == max
+        for version in ("1.4", "1.4.0", "1.4.5", "1.5", "1.5.1", "1.5.2"):
+            assert_equal(
+                self.client.server.version("Electrum ABC 1.2.3", version).result,
+                [server_version, version],
+            )
+
         # The spec says we should support ranges as version tuples
-        for version_tuple in (
-            ("1.3.0", "1.5.0"),
-            ("1.3", "1.5"),
-            ("1.3", "1.4"),
-            ("1.4", "1.5"),
-            ("1.4", "1.4"),
-            ["1.3.9", "1.4.1"],
+        for version_tuple, negotiated_version in (
+            (("1.3.0", "1.5.0"), "1.5.0"),
+            (("1.3", "1.5"), "1.5"),
+            (("1.3", "1.4"), "1.4"),
+            (("1.4", "1.5"), "1.5"),
+            (("1.4", "1.4"), "1.4"),
+            (["1.3.9", "1.4.1"], "1.4.1"),
+            # The client supports higher versions than the server
+            (("1.5", "1.6"), ELECTRUM_PROTOCOL_MAX_VERSION),
+            (("1.4", "2.0"), ELECTRUM_PROTOCOL_MAX_VERSION),
+            (("1.5.1", "1.6"), ELECTRUM_PROTOCOL_MAX_VERSION),
+            (("1.5.2", "1.6"), ELECTRUM_PROTOCOL_MAX_VERSION),
         ):
             assert_equal(
                 self.client.server.version("Electrum ABC 1.2.3", version_tuple).result,
-                expected_success_response,
+                [server_version, negotiated_version],
             )
 
-        for unsupported_version in (None, 42, "1.3", "1.4.0", "toto"):
+        for unsupported_version in (None, 42, "1.3", "1.5.3", "1.6", "toto"):
             assert_equal(
                 self.client.server.version("", unsupported_version).error,
                 {"code": 1, "message": "Unsupported protocol version"},
             )
         # Valid unsupported ranges
-        for version_tuple in (("1.2", "1.3"), ("1.3.8", "1.3.9"), ("1.5", "1.6")):
+        for version_tuple in (("1.2", "1.3"), ("1.3.8", "1.3.9"), ("1.5.3", "1.6")):
             assert_equal(
                 self.client.server.version("", version_tuple).error,
                 {"code": 1, "message": "Unsupported protocol version"},
@@ -316,7 +327,7 @@ class ChronikElectrumBasic(BitcoinTestFramework):
                 "hash_function": "sha256",
                 "server_version": version,
                 "protocol_min": "1.4",
-                "protocol_max": "1.4.5",
+                "protocol_max": ELECTRUM_PROTOCOL_MAX_VERSION,
                 "pruning": None,
                 "hosts": {
                     self.chronik_url: {
@@ -359,7 +370,7 @@ class ChronikElectrumBasic(BitcoinTestFramework):
                 "hash_function": "sha256",
                 "server_version": version,
                 "protocol_min": "1.4",
-                "protocol_max": "1.4.5",
+                "protocol_max": ELECTRUM_PROTOCOL_MAX_VERSION,
                 "pruning": None,
                 "hosts": {
                     self.chronik_url: {
