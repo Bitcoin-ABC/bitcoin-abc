@@ -12,7 +12,10 @@ use bytes::Bytes;
 use chronik_db::{
     db::Db,
     group::{Group, GroupMember},
-    io::{BlockReader, GroupHistoryReader, SpentByReader, TxNum, TxReader},
+    io::{
+        BlockHeight, BlockReader, GroupHistoryReader, SpentByReader, TxNum,
+        TxReader,
+    },
     mem::{Mempool, MempoolGroupHistory},
 };
 use chronik_plugin::data::PluginNameMap;
@@ -93,6 +96,10 @@ pub enum QueryGroupHistoryError {
     /// Script hash index not enabled
     #[error("400: Script hash index disabled")]
     ScriptHashIndexDisabled,
+
+    /// The requested history has more txs than the given maximum.
+    #[error("400: History has more than {0} txs")]
+    TooManyTxs(usize),
 }
 
 use self::QueryGroupHistoryError::*;
@@ -238,6 +245,68 @@ impl<'a, G: Group> QueryGroupHistory<'a, G> {
         request_page_size: usize,
     ) -> Result<proto::TxHistoryPage> {
         self._confirmed_txs(member, request_page_num, request_page_size, false)
+    }
+
+    /// Return the txid and block height of the confirmed txs of the group that
+    /// are mined in the block height range [from_height, to_height), in the
+    /// order they occur on the blockchain. If `to_height` is None, the range
+    /// extends to the chain tip.
+    ///
+    /// Unlike `confirmed_txs`, this doesn't load the txs from the block files
+    /// and doesn't use request pages, so it is suitable for returning a large
+    /// history at once. To bound the work, it fails with
+    /// [`QueryGroupHistoryError::TooManyTxs`] as soon as the range is found to
+    /// contain more than `max_txs` txs.
+    pub fn confirmed_txids_by_height_range(
+        &self,
+        member: GroupMember<G::Member<'_>>,
+        from_height: BlockHeight,
+        to_height: Option<BlockHeight>,
+        max_txs: usize,
+    ) -> Result<Vec<(TxId, BlockHeight)>> {
+        let db_reader = GroupHistoryReader::<G>::new(self.db)?;
+        let member_ser =
+            match self.member_ser_from_member(&member, &db_reader)? {
+                Some(m) => m,
+                None => return Ok(vec![]),
+            };
+        // Convert the height range into a tx_num range: tx_nums are assigned
+        // in blockchain order, so the txs of the range are exactly the ones in
+        // [first tx_num of from_height, first tx_num of to_height).
+        let tx_reader = TxReader::new(self.db)?;
+        let start_tx_num = match tx_reader.first_tx_num_by_block(from_height)? {
+            Some(tx_num) => tx_num,
+            // from_height is above the tip, nothing to return
+            None => return Ok(vec![]),
+        };
+        let end_tx_num = match to_height {
+            Some(to_height) => tx_reader
+                .first_tx_num_by_block(to_height)?
+                // to_height is above the tip, the range extends to the tip
+                .unwrap_or(TxNum::MAX),
+            None => TxNum::MAX,
+        };
+        if start_tx_num >= end_tx_num {
+            return Ok(vec![]);
+        }
+
+        let tx_nums = db_reader
+            .tx_nums_in_range(
+                member_ser.as_ref(),
+                start_tx_num..end_tx_num,
+                max_txs,
+            )?
+            .ok_or(TooManyTxs(max_txs))?;
+
+        tx_nums
+            .into_iter()
+            .map(|tx_num| {
+                let block_tx = tx_reader
+                    .tx_by_tx_num(tx_num)?
+                    .ok_or(MissingDbTx(tx_num))?;
+                Ok((block_tx.entry.txid, block_tx.block_height))
+            })
+            .collect()
     }
 
     /// Return the group history in reverse chronological order, i.e. the latest

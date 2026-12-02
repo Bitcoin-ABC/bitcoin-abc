@@ -27,7 +27,10 @@ use chronik_db::group::GroupMember;
 use chronik_indexer::{
     indexer::ChronikIndexer,
     merkle::merkle_root_and_branch,
-    query::{QueryBlockError, QueryBlocks, MAX_HISTORY_PAGE_SIZE},
+    query::{
+        QueryBlockError, QueryBlocks, QueryGroupHistoryError,
+        MAX_HISTORY_PAGE_SIZE,
+    },
     subs::BlockMsgType,
     subs_group::TxMsgType,
 };
@@ -1209,8 +1212,14 @@ async fn has_unconfirmed_parents(
     Ok(false)
 }
 
-/// Return the history in a format that fulcrum expects
-async fn get_scripthash_history(
+/// Return all the txs of the script hash, confirmed then mempool, with the
+/// mempool txs block height set as described in
+/// `get_scripthash_mempool_history`.
+///
+/// This loads every tx from the block files, so it is much slower than
+/// `get_scripthash_history`. Only use it when the tx inputs and outputs are
+/// needed.
+async fn get_scripthash_txs(
     script_hash: Sha256,
     indexer: ChronikIndexerRef,
     node: NodeRef,
@@ -1258,31 +1267,57 @@ async fn get_scripthash_history(
         page += 1;
     }
 
-    // Note that there is currently no pagination for the mempool.
-    let mut history = script_history
-        .unconfirmed_txs(GroupMember::MemberHash(script_hash).as_ref())
+    let mut unconfirmed_tx_history = get_scripthash_mempool_history(
+        script_hash,
+        &indexer,
+        &node,
+        Some((max_history as usize).saturating_sub(tx_history.len())),
+    )
+    .await?
+    .ok_or_else(|| {
+        history_too_large_error(script_hash, max_history as usize)
+    })?;
+
+    tx_history.append(&mut unconfirmed_tx_history);
+
+    Ok(tx_history)
+}
+
+/// Return the mempool txs of the script hash in the format the Electrum
+/// protocol expects: the block height is overridden with 0 if the tx has no
+/// unconfirmed parents or -1 otherwise, and the txs are sorted by block height
+/// (0 first) then by txid.
+///
+/// Returns None if there are more than `max_txs` mempool txs. This is checked
+/// before looking up the parents of the txs, so an oversized history is
+/// rejected cheaply.
+async fn get_scripthash_mempool_history(
+    script_hash: Sha256,
+    indexer: &tokio::sync::RwLockReadGuard<'_, ChronikIndexer>,
+    node: &NodeRef,
+    max_txs: Option<usize>,
+) -> Result<Option<Vec<Tx>>, RPCError> {
+    let script_history = indexer
+        .script_history(node)
         .map_err(|_| RPCError::InternalError)?;
 
-    if history.num_txs + (tx_history.len() as u32) > max_history {
-        return Err(RPCError::CustomError(
-            1,
-            format!(
-                "transaction history for scripthash {script_hash_hex} exceeds \
-                 limit ({0})",
-                max_history
-            ),
-        ));
+    // Note that there is currently no pagination for the mempool.
+    let mut txs = script_history
+        .unconfirmed_txs(GroupMember::MemberHash(script_hash).as_ref())
+        .map_err(|_| RPCError::InternalError)?
+        .txs;
+
+    if max_txs.is_some_and(|max_txs| txs.len() > max_txs) {
+        return Ok(None);
     }
 
-    let mut unconfirmed_tx_history: Vec<Tx> = vec![];
-
-    for tx in history.txs.iter_mut() {
-        let block_height =
-            if has_unconfirmed_parents(tx, &indexer, &node).await? {
-                -1
-            } else {
-                0
-            };
+    for tx in txs.iter_mut() {
+        let block_height = if has_unconfirmed_parents(tx, indexer, node).await?
+        {
+            -1
+        } else {
+            0
+        };
 
         // Override the block height:
         //  - -1 if the tx has some unconfirmed parents
@@ -1294,11 +1329,10 @@ async fn get_scripthash_history(
             is_final: false,
         };
         tx.block = Some(electrum_fake_block);
-        unconfirmed_tx_history.push(tx.clone());
     }
 
     // Return the mempool txs in the reverse block height then txid order
-    unconfirmed_tx_history.sort_by(|a, b| {
+    txs.sort_by(|a, b| {
         let a_height = a.block.as_ref().unwrap().height;
         let b_height = b.block.as_ref().unwrap().height;
         if a_height != b_height {
@@ -1315,9 +1349,7 @@ async fn get_scripthash_history(
         a_txid.cmp(&b_txid)
     });
 
-    tx_history.append(&mut unconfirmed_tx_history);
-
-    Ok(tx_history)
+    Ok(Some(txs))
 }
 
 fn get_scripthash_balance(history: &Vec<Tx>, scripthash: Sha256) -> (i64, i64) {
@@ -1353,27 +1385,122 @@ fn get_scripthash_balance(history: &Vec<Tx>, scripthash: Sha256) -> (i64, i64) {
     (confirmed, unconfirmed)
 }
 
+fn history_too_large_error(
+    script_hash: Sha256,
+    max_history: usize,
+) -> RPCError {
+    RPCError::CustomError(
+        1,
+        format!(
+            "transaction history for scripthash {} exceeds limit \
+             ({max_history})",
+            hex::encode(script_hash.to_be_bytes()),
+        ),
+    )
+}
+
+/// An entry of the Electrum history of a script hash
+struct HistoryEntry {
+    txid: TxId,
+    /// Block height of the tx, or 0/-1 for mempool txs as described in
+    /// `get_scripthash_mempool_history`
+    height: i32,
+    /// The Electrum protocol only returns the fee for mempool txs
+    fee: Option<i64>,
+}
+
+/// Return the history of the script hash in the order the Electrum protocol
+/// expects: the confirmed txs mined in the block height range
+/// [from_height, to_height) in blockchain order, then the mempool txs if
+/// to_height is None (i.e. the range extends to the tip).
+///
+/// The confirmed txs are not loaded from the block files, which makes this
+/// suitable for long histories. Fails if the history has more than
+/// `max_history` txs.
+async fn get_scripthash_history(
+    script_hash: Sha256,
+    indexer: &tokio::sync::RwLockReadGuard<'_, ChronikIndexer>,
+    node: &NodeRef,
+    from_height: i32,
+    to_height: Option<i32>,
+    max_history: usize,
+) -> Result<Vec<HistoryEntry>, RPCError> {
+    let confirmed_txs = indexer
+        .script_history(node)
+        .map_err(|_| RPCError::InternalError)?
+        .confirmed_txids_by_height_range(
+            GroupMember::MemberHash(script_hash).as_ref(),
+            from_height,
+            to_height,
+            max_history,
+        )
+        .map_err(|err| match err.downcast::<QueryGroupHistoryError>() {
+            Ok(QueryGroupHistoryError::TooManyTxs(_)) => {
+                history_too_large_error(script_hash, max_history)
+            }
+            _ => RPCError::InternalError,
+        })?;
+
+    let mut history: Vec<HistoryEntry> = confirmed_txs
+        .into_iter()
+        .map(|(txid, height)| HistoryEntry {
+            txid,
+            height,
+            fee: None,
+        })
+        .collect();
+
+    // The mempool txs are only part of a range that extends to the tip
+    if to_height.is_none() {
+        let mempool_txs = get_scripthash_mempool_history(
+            script_hash,
+            indexer,
+            node,
+            Some(max_history.saturating_sub(history.len())),
+        )
+        .await?
+        .ok_or_else(|| history_too_large_error(script_hash, max_history))?;
+
+        for tx in mempool_txs {
+            history.push(HistoryEntry {
+                txid: TxId::try_from(tx.txid.as_slice())
+                    .map_err(|_| RPCError::InternalError)?,
+                // The height is set by get_scripthash_mempool_history()
+                height: tx.block.as_ref().map_or(0, |block| block.height),
+                fee: Some(get_tx_fee(&tx)),
+            });
+        }
+    }
+
+    Ok(history)
+}
+
 async fn get_scripthash_status(
     script_hash: Sha256,
     indexer: ChronikIndexerRef,
     node: NodeRef,
     max_history: u32,
 ) -> Result<Option<String>, RPCError> {
-    let tx_history =
-        get_scripthash_history(script_hash, indexer, node, max_history).await?;
+    let indexer = indexer.read().await;
+    let history = get_scripthash_history(
+        script_hash,
+        &indexer,
+        &node,
+        0,
+        None,
+        max_history as usize,
+    )
+    .await?;
 
-    if tx_history.is_empty() {
+    if history.is_empty() {
         return Ok(None);
     }
 
     // Then compute the status
     let mut hasher = sha2::Sha256::new();
 
-    for tx in tx_history {
-        let tx_hash =
-            hex::encode(tx.txid.into_iter().rev().collect::<Vec<u8>>());
-        let height = tx.block.as_ref().unwrap().height;
-        hasher.update(format!("{tx_hash}:{height}:"));
+    for entry in history {
+        hasher.update(format!("{}:{}:", entry.txid, entry.height));
     }
 
     Ok(Some(Sha256(hasher.finalize().into()).hex_le()))
@@ -2549,7 +2676,9 @@ impl ChronikElectrumRPCBlockchainEndpoint {
                 RPCError::CustomError(1, "Invalid scripthash".to_string())
             })?;
 
-        let history = get_scripthash_history(
+        // The balance needs the tx inputs and outputs, so we need to load the
+        // txs.
+        let history = get_scripthash_txs(
             script_hash,
             self.indexer.clone(),
             self.node.clone(),
@@ -2592,41 +2721,30 @@ impl ChronikElectrumRPCBlockchainEndpoint {
                 RPCError::CustomError(1, "Invalid scripthash".to_string())
             })?;
 
+        let indexer = self.indexer.read().await;
         let history = get_scripthash_history(
             script_hash,
-            self.indexer.clone(),
-            self.node.clone(),
-            self.max_history,
+            &indexer,
+            &self.node,
+            0,
+            None,
+            self.max_history as usize,
         )
         .await?;
 
-        let mut json_history: Vec<Value> = vec![];
-
-        // Return history in ascending order (and mempool last), which is the
-        // opposite of what chronik does. The get_scripthash_history() takes
-        // care of all the ordering.
-        for tx in history {
-            let height = match &tx.block {
-                Some(block) => block.height,
-                // This should never happen because the block height is filled
-                // the get_scripthash_history() function even for mempool txs.
-                None => 0,
-            };
-            let be_txid: Vec<u8> = tx.txid.iter().copied().rev().collect();
-            if height > 0 {
-                json_history.push(json!({
-                    "height": height,
-                    "tx_hash": hex::encode(be_txid)
-                }));
-            } else {
-                let fee = get_tx_fee(&tx);
-                json_history.push(json!({
-                    "fee": fee,
-                    "height": height,
-                    "tx_hash": hex::encode(be_txid)
-                }));
-            }
-        }
+        let json_history: Vec<Value> = history
+            .into_iter()
+            .map(|entry| {
+                let mut json_entry = json!({
+                    "height": entry.height,
+                    "tx_hash": entry.txid.to_string(),
+                });
+                if let Some(fee) = entry.fee {
+                    json_entry["fee"] = json!(fee);
+                }
+                json_entry
+            })
+            .collect();
 
         Ok(json!(json_history))
     }
@@ -2813,55 +2931,18 @@ impl ChronikElectrumRPCBlockchainEndpoint {
             })?;
 
         let indexer = self.indexer.read().await;
-        let script_history = indexer
-            .script_history(&self.node)
-            .map_err(|_| RPCError::InternalError)?;
-
-        // Note that there is currently no pagination for the mempool.
-        let mut history = script_history
-            .unconfirmed_txs(GroupMember::MemberHash(script_hash).as_ref())
-            .map_err(|_| RPCError::InternalError)?;
-
-        for tx in history.txs.iter_mut() {
-            let block_height =
-                if has_unconfirmed_parents(tx, &indexer, &self.node).await? {
-                    -1
-                } else {
-                    0
-                };
-
-            // Override the block height:
-            //  - -1 if the tx has some unconfirmed parents
-            //  - 0 if the tx has no unconfirmed parents
-            let electrum_fake_block = BlockMetadata {
-                height: block_height,
-                hash: vec![0; 64],
-                timestamp: 0,
-                is_final: false,
-            };
-            tx.block = Some(electrum_fake_block);
-        }
-
-        // Return the mempool txs in the reverse block height then txid order
-        history.txs.sort_by(|a, b| {
-            let a_height = a.block.as_ref().unwrap().height;
-            let b_height = b.block.as_ref().unwrap().height;
-            if a_height != b_height {
-                // Warning: reverse order! We place txs with no unconfirmed
-                // parents first (height = 0) then txs with
-                // unconfirmed parents (height = -1).
-                return b_height.cmp(&a_height);
-            }
-
-            let a_txid =
-                hex::encode(a.txid.iter().copied().rev().collect::<Vec<u8>>());
-            let b_txid =
-                hex::encode(b.txid.iter().copied().rev().collect::<Vec<u8>>());
-            a_txid.cmp(&b_txid)
-        });
+        // The mempool endpoint is not limited by max_history
+        let mempool_txs = get_scripthash_mempool_history(
+            script_hash,
+            &indexer,
+            &self.node,
+            None,
+        )
+        .await?
+        .unwrap_or_default();
 
         let mut json_mempool: Vec<Value> = vec![];
-        for tx in history.txs.iter() {
+        for tx in mempool_txs.iter() {
             let txid_be: Vec<u8> = tx.txid.iter().copied().rev().collect();
             json_mempool.push(json!({
                 "height": tx.block.as_ref().unwrap().height,
