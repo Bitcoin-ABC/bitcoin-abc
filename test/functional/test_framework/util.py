@@ -396,21 +396,40 @@ class PortName(enum.Enum):
 
 
 # The maximum number of nodes a single test can spawn
-MAX_NODES = 64
-# Don't assign p2p, rpc, tor or chronik ports lower than this (for example:
-# 18333 is the default testnet port)
+MAX_NODES = 16
+# The number of P2P ports reserved for each test. The nodes use the lowest ones,
+# and the P2P listeners of the test framework use the highest ones (see
+# NetworkThread.listen), so this is larger than MAX_NODES.
+MAX_P2P_PORTS = 64
+# Don't assign ports lower than this (for example: 18333 is the default testnet
+# port)
 PORT_MIN = int(os.getenv("TEST_RUNNER_PORT_MIN", default=20000))
-# The number of ports to "reserve" for p2p, rpc, tor and chronik each
-PORT_RANGE = 3000
+# Don't assign ports from this one: 32768-60999 is the default ephemeral port
+# range on Linux, used as source ports for outgoing connections (including the
+# ones from the tests), so binding to a port in this range can fail at any time.
+PORT_MAX = 32768 if PORT_MIN < 32768 else 65536
 # The number of times we skip ports and test it again before giving up.
 MAX_PORT_RETRY = 5
-PORT_START_MAP: Dict[PortName, int] = {
-    PortName.P2P: 0,
-    PortName.RPC: PORT_RANGE,
-    PortName.CHRONIK: PORT_RANGE * 2,
-    PortName.CHRONIKELECTRUM: PORT_RANGE * 3,
-    PortName.TOR: PORT_RANGE * 4,
+# Each port seed gets its own contiguous range of ports, split between the port
+# types. The number of ports reserved for each type is the maximum number of
+# ports of this type a test can use.
+PORT_BLOCK_SIZE: Dict[PortName, int] = {
+    PortName.P2P: MAX_P2P_PORTS,
+    PortName.RPC: MAX_NODES,
+    PortName.CHRONIK: MAX_NODES,
+    PortName.CHRONIKELECTRUM: MAX_NODES,
+    PortName.TOR: MAX_NODES,
 }
+PORT_START_MAP: Dict[PortName, int] = {}
+PORTS_PER_SEED = 0
+for _port_name, _block_size in PORT_BLOCK_SIZE.items():
+    PORT_START_MAP[_port_name] = PORTS_PER_SEED
+    PORTS_PER_SEED += _block_size
+# The number of port seeds that map to non-overlapping port ranges between
+# PORT_MIN and PORT_MAX. Processes running concurrently should use distinct
+# seeds below this value.
+NUM_PORT_SEEDS = (PORT_MAX - PORT_MIN) // PORTS_PER_SEED
+assert NUM_PORT_SEEDS > 0, f"TEST_RUNNER_PORT_MIN must be lower than {PORT_MAX}"
 
 # Globals used for incrementing ports. Initially uninitialized because they
 # depend on PortSeed.n.
@@ -474,9 +493,14 @@ class UniquePort:
             assert PortSeed.n is not None
             UniquePort.port_base[port_name] = (
                 PORT_MIN
+                + (PortSeed.n % NUM_PORT_SEEDS) * PORTS_PER_SEED
                 + PORT_START_MAP[port_name]
-                + (MAX_NODES * PortSeed.n) % (PORT_RANGE - 1 - MAX_NODES)
             )
+
+        assert 0 <= n < PORT_BLOCK_SIZE[port_name], (
+            f"Index {n} is out of the range of {port_name} ports reserved for each "
+            f"test (max {PORT_BLOCK_SIZE[port_name] - 1})"
+        )
 
         if port_name not in UniquePort.port_base:
             initialize_port(port_name)

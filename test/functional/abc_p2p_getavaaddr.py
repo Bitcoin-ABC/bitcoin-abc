@@ -19,7 +19,7 @@ from test_framework.messages import (
 )
 from test_framework.p2p import P2PInterface, p2p_lock
 from test_framework.test_framework import BitcoinTestFramework
-from test_framework.util import MAX_NODES, assert_equal, p2p_port, uint256_hex
+from test_framework.util import MAX_P2P_PORTS, assert_equal, p2p_port, uint256_hex
 
 # getavaaddr time interval in seconds, as defined in net_processing.cpp
 # A node will ignore repeated getavaaddr during this interval
@@ -372,7 +372,7 @@ class AvaAddrTest(BitcoinTestFramework):
             net=node.chain,
             timeout_factor=node.timeout_factor,
         )()
-        ip_port = f"127.0.0.1:{p2p_port(MAX_NODES - p2p_idx)}"
+        ip_port = f"127.0.0.1:{p2p_port(MAX_P2P_PORTS - p2p_idx)}"
 
         node.addnode(node=ip_port, command="add")
         self.wait_until(lambda: added_node_connected(ip_port))

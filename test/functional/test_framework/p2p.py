@@ -75,7 +75,7 @@ from test_framework.messages import (
     sha256,
 )
 from test_framework.util import (
-    MAX_NODES,
+    MAX_P2P_PORTS,
     p2p_port,
     wait_until_helper_internal,
 )
@@ -763,8 +763,8 @@ class NetworkThread(threading.Thread):
         for connections, call `callback`."""
 
         if port is None:
-            assert 0 < idx <= MAX_NODES
-            port = p2p_port(MAX_NODES - idx)
+            assert 0 < idx <= MAX_P2P_PORTS
+            port = p2p_port(MAX_P2P_PORTS - idx)
         if addr is None:
             addr = "127.0.0.1"
 
