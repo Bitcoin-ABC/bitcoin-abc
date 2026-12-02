@@ -2,7 +2,9 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
-use std::{collections::BTreeMap, marker::PhantomData, time::Instant};
+use std::{
+    collections::BTreeMap, marker::PhantomData, ops::Range, time::Instant,
+};
 
 use abc_rust_error::Result;
 use bitcoinsuite_core::{
@@ -605,6 +607,57 @@ impl<'a, G: Group> GroupHistoryReader<'a, G> {
         Ok((num_pages as usize, num_txs as usize))
     }
 
+    /// Read the tx_nums of this serialized member that are in the given
+    /// range, in ascending order, or None if there are more than `max_txs`
+    /// of them.
+    ///
+    /// Since the tx_nums are sorted ascendingly within and across pages, this
+    /// binary searches the first page with tx_nums in the range, so only
+    /// O(log(num_pages)) pages before the range are read.
+    pub fn tx_nums_in_range(
+        &self,
+        member_ser: &[u8],
+        tx_num_range: Range<TxNum>,
+        max_txs: usize,
+    ) -> Result<Option<Vec<TxNum>>> {
+        let (num_pages, _) = self.member_num_pages_and_txs(member_ser)?;
+        let read_page = |page_num: usize| -> Result<Vec<TxNum>> {
+            Ok(self
+                .page_txs(member_ser, page_num as PageNum)?
+                .unwrap_or_default())
+        };
+
+        // Find the first page whose last tx_num is in or after the range
+        let mut first_page = 0;
+        let mut end_page = num_pages;
+        while first_page < end_page {
+            let mid = first_page + (end_page - first_page) / 2;
+            match read_page(mid)?.last() {
+                Some(&last_tx_num) if last_tx_num >= tx_num_range.start => {
+                    end_page = mid
+                }
+                _ => first_page = mid + 1,
+            }
+        }
+
+        let mut tx_nums = Vec::new();
+        for page_num in first_page..num_pages {
+            for tx_num in read_page(page_num)? {
+                if tx_num < tx_num_range.start {
+                    continue;
+                }
+                if tx_num >= tx_num_range.end {
+                    return Ok(Some(tx_nums));
+                }
+                if tx_nums.len() == max_txs {
+                    return Ok(None);
+                }
+                tx_nums.push(tx_num);
+            }
+        }
+        Ok(Some(tx_nums))
+    }
+
     /// Size of pages the data is stored in.
     pub fn page_size(&self) -> usize {
         self.conf.page_size as usize
@@ -629,7 +682,7 @@ pub(crate) fn key_for_member_page(
 
 #[cfg(test)]
 mod tests {
-    use std::cell::RefCell;
+    use std::{cell::RefCell, ops::Range};
 
     use abc_rust_error::Result;
     use bitcoinsuite_core::tx::Tx;
@@ -751,6 +804,36 @@ mod tests {
         assert_eq!(read_page(20, 0)?, Some(vec![3]));
         assert_eq!(read_page(20, 1)?, None);
         assert_eq!(read_num_pages_and_txs(20)?, (1, 1));
+
+        // value=10 has tx_nums [0, 1, 2, 4], [5, 6, 7, 8], [9]
+        let in_range = |val: i64, range: Range<TxNum>, max_txs: usize| {
+            group_reader.tx_nums_in_range(&ser_value(val), range, max_txs)
+        };
+        assert_eq!(
+            in_range(10, 0..TxNum::MAX, 100)?,
+            Some(vec![0, 1, 2, 4, 5, 6, 7, 8, 9])
+        );
+        assert_eq!(in_range(10, 0..0, 100)?, Some(vec![]));
+        assert_eq!(in_range(10, 3..4, 100)?, Some(vec![]));
+        assert_eq!(in_range(10, 3..5, 100)?, Some(vec![4]));
+        assert_eq!(in_range(10, 4..5, 100)?, Some(vec![4]));
+        // Spanning pages
+        assert_eq!(in_range(10, 2..7, 100)?, Some(vec![2, 4, 5, 6]));
+        assert_eq!(in_range(10, 6..10, 100)?, Some(vec![6, 7, 8, 9]));
+        // Starting at a page boundary
+        assert_eq!(in_range(10, 5..6, 100)?, Some(vec![5]));
+        assert_eq!(in_range(10, 9..TxNum::MAX, 100)?, Some(vec![9]));
+        // After the last tx
+        assert_eq!(in_range(10, 10..TxNum::MAX, 100)?, Some(vec![]));
+        // Unknown member
+        assert_eq!(in_range(0xffff, 0..TxNum::MAX, 100)?, Some(vec![]));
+        // max_txs limit
+        assert_eq!(in_range(10, 2..7, 4)?, Some(vec![2, 4, 5, 6]));
+        assert_eq!(in_range(10, 2..7, 3)?, None);
+        assert_eq!(in_range(10, 0..TxNum::MAX, 8)?, None);
+        assert_eq!(in_range(10, 3..4, 0)?, Some(vec![]));
+        assert_eq!(in_range(10, 4..5, 0)?, None);
+        assert_eq!(in_range(20, 0..TxNum::MAX, 1)?, Some(vec![3]));
 
         // Only tx_num=0 remains
         // The other pages have been removed from the DB entirely
