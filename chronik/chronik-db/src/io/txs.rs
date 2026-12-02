@@ -33,8 +33,8 @@ use thiserror::Error;
 
 use crate::{
     db::{
-        Db, CF, CF_BLK_BY_FIRST_TX, CF_FIRST_TX_BY_BLK, CF_LOOKUP_TX_BY_HASH,
-        CF_TX,
+        Db, DbError::RocksDb, CF, CF_BLK_BY_FIRST_TX, CF_FIRST_TX_BY_BLK,
+        CF_LOOKUP_TX_BY_HASH, CF_TX,
     },
     io::{bh_to_bytes, bytes_to_bh, BlockHeight},
     reverse_lookup::{LookupColumn, ReverseLookup},
@@ -464,6 +464,67 @@ impl<'a> TxReader<'a> {
             .collect()
     }
 
+    /// Read the [`TxId`]s and [`BlockHeight`]s of the txs by [`TxNum`]s, which
+    /// must be sorted ascendingly, or [`None`] if one is not in the DB.
+    ///
+    /// This is much faster than `tx_by_tx_num` in a loop for long lists: the
+    /// txs are read with batched reads, and the block heights with a single
+    /// DB iterator that only needs to seek when a tx is in a different block
+    /// than the previous one.
+    pub fn txids_and_heights_by_tx_nums(
+        &self,
+        tx_nums: &[TxNum],
+    ) -> Result<Vec<Option<(TxId, BlockHeight)>>> {
+        // Bound the memory used by the batched reads
+        const BATCH_SIZE: usize = 1000;
+        let mut result = Vec::with_capacity(tx_nums.len());
+        let mut blk_iter =
+            self.col.db.raw_iterator(self.col.cf_blk_by_first_tx);
+        // TxNums of the block of the previous tx, and its height
+        let mut block_tx_nums: Range<TxNum> = 0..0;
+        let mut block_height = 0;
+        for batch in tx_nums.chunks(BATCH_SIZE) {
+            let ser_txs = self.col.db.multi_get(
+                self.col.cf_tx,
+                batch.iter().copied().map(tx_num_to_bytes),
+                true,
+            )?;
+            for (&tx_num, ser_tx) in batch.iter().zip(ser_txs) {
+                let Some(ser_tx) = ser_tx else {
+                    result.push(None);
+                    continue;
+                };
+                let ser_tx = db_deserialize::<SerTx>(&ser_tx)?;
+                if !block_tx_nums.contains(&tx_num) {
+                    // The block is the last one starting at or before tx_num,
+                    // and it ends where the next block starts.
+                    blk_iter.seek_for_prev(tx_num_to_bytes(tx_num));
+                    let (Some(first_tx_num), Some(height)) =
+                        (blk_iter.key(), blk_iter.value())
+                    else {
+                        blk_iter.status().map_err(RocksDb)?;
+                        return Err(TxWithoutBlock(tx_num).into());
+                    };
+                    let first_tx_num = bytes_to_tx_num(first_tx_num)?;
+                    block_height = bytes_to_bh(height)?;
+                    blk_iter.next();
+                    let end_tx_num = match blk_iter.key() {
+                        Some(next_first_tx_num) => {
+                            bytes_to_tx_num(next_first_tx_num)?
+                        }
+                        None => {
+                            blk_iter.status().map_err(RocksDb)?;
+                            TxNum::MAX
+                        }
+                    };
+                    block_tx_nums = first_tx_num..end_tx_num;
+                }
+                result.push(Some((TxId::from(ser_tx.txid), block_height)));
+            }
+        }
+        Ok(result)
+    }
+
     /// Read the first [`TxNum`] of a [`BlockHeight`], or [`None`] if not in the
     /// DB. This is useful for getting all the txs in a block, by iterating
     /// between this (inclusive) and the next block's first tx_num (exclusive),
@@ -692,6 +753,27 @@ mod tests {
                 Some(2),
             );
             assert_eq!(tx_reader.tx_by_tx_num(2)?, Some(block_tx3));
+            assert_eq!(tx_reader.txids_and_heights_by_tx_nums(&[])?, vec![]);
+            assert_eq!(
+                tx_reader.txids_and_heights_by_tx_nums(&[0, 1, 2])?,
+                vec![
+                    Some((TxId::from([1; 32]), 0)),
+                    Some((TxId::from([2; 32]), 1)),
+                    Some((TxId::from([3; 32]), 1)),
+                ],
+            );
+            assert_eq!(
+                tx_reader.txids_and_heights_by_tx_nums(&[0, 2, 3])?,
+                vec![
+                    Some((TxId::from([1; 32]), 0)),
+                    Some((TxId::from([3; 32]), 1)),
+                    None,
+                ],
+            );
+            assert_eq!(
+                tx_reader.txids_and_heights_by_tx_nums(&[2])?,
+                vec![Some((TxId::from([3; 32]), 1))],
+            );
         }
         {
             // delete latest block
@@ -716,6 +798,10 @@ mod tests {
             assert_eq!(tx_reader.tx_by_tx_num(1)?, None);
             assert_eq!(tx_reader.tx_by_txid(&TxId::from([3; 32]))?, None);
             assert_eq!(tx_reader.tx_by_tx_num(2)?, None);
+            assert_eq!(
+                tx_reader.txids_and_heights_by_tx_nums(&[0, 1])?,
+                vec![Some((TxId::from([1; 32]), 0)), None],
+            );
         }
         let tx2 = TxEntry {
             txid: TxId::from([102; 32]),
@@ -758,6 +844,14 @@ mod tests {
             assert_eq!(tx_reader.block_tx_num_range(0)?, Some(0..1));
             assert_eq!(tx_reader.block_tx_num_range(1)?, Some(1..3));
             assert_eq!(tx_reader.block_tx_num_range(2)?, None);
+            assert_eq!(
+                tx_reader.txids_and_heights_by_tx_nums(&[0, 1, 2])?,
+                vec![
+                    Some((TxId::from([1; 32]), 0)),
+                    Some((TxId::from([102; 32]), 1)),
+                    Some((TxId::from([103; 32]), 1)),
+                ],
+            );
             assert_eq!(
                 tx_reader.tx_by_txid(&TxId::from([1; 32]))?,
                 Some(block_tx1),

@@ -209,6 +209,12 @@ impl Db {
             .map(|result| Ok(result.map_err(RocksDb)?))
     }
 
+    /// Raw iterator, which can be moved with `seek`/`seek_for_prev` multiple
+    /// times without creating a new iterator.
+    pub(crate) fn raw_iterator(&self, cf: &CF) -> rocksdb::DBRawIterator<'_> {
+        self.db.raw_iterator_cf(cf)
+    }
+
     pub(crate) fn full_iterator(
         &self,
         cf: &CF,

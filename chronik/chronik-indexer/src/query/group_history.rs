@@ -298,14 +298,11 @@ impl<'a, G: Group> QueryGroupHistory<'a, G> {
             )?
             .ok_or(TooManyTxs(max_txs))?;
 
-        tx_nums
+        tx_reader
+            .txids_and_heights_by_tx_nums(&tx_nums)?
             .into_iter()
-            .map(|tx_num| {
-                let block_tx = tx_reader
-                    .tx_by_tx_num(tx_num)?
-                    .ok_or(MissingDbTx(tx_num))?;
-                Ok((block_tx.entry.txid, block_tx.block_height))
-            })
+            .zip(tx_nums)
+            .map(|(tx, tx_num)| Ok(tx.ok_or(MissingDbTx(tx_num))?))
             .collect()
     }
 
