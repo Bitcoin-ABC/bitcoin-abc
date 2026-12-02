@@ -408,7 +408,7 @@ PORT_MIN = int(os.getenv("TEST_RUNNER_PORT_MIN", default=20000))
 # range on Linux, used as source ports for outgoing connections (including the
 # ones from the tests), so binding to a port in this range can fail at any time.
 PORT_MAX = 32768 if PORT_MIN < 32768 else 65536
-# The number of times we skip ports and test it again before giving up.
+# The number of ports we try before giving up.
 MAX_PORT_RETRY = 5
 # Each port seed gets its own contiguous range of ports, split between the port
 # types. The number of ports reserved for each type is the maximum number of
@@ -431,14 +431,15 @@ for _port_name, _block_size in PORT_BLOCK_SIZE.items():
 NUM_PORT_SEEDS = (PORT_MAX - PORT_MIN) // PORTS_PER_SEED
 assert NUM_PORT_SEEDS > 0, f"TEST_RUNNER_PORT_MIN must be lower than {PORT_MAX}"
 
-# Globals used for incrementing ports. Initially uninitialized because they
-# depend on PortSeed.n.
-LAST_USED_PORT_MAP: Dict[PortName, int] = {}
-
 
 class PortSeed:
     # Must be initialized with a unique integer for each process
     n: Union[int, None] = None
+    # The number of seeds used by the concurrently running tests: the test
+    # runner gives each of its jobs a seed in [0, num_used). If a port is
+    # unavailable, e.g. because another process uses it, the test moves to one
+    # of the seeds in [num_used, NUM_PORT_SEEDS) which no other test uses.
+    num_used: int = 0
 
 
 def get_rpc_proxy(url, node_number, *, timeout=None, coveragedir=None):
@@ -505,21 +506,33 @@ class UniquePort:
         if port_name not in UniquePort.port_base:
             initialize_port(port_name)
 
+        assert PortSeed.n is not None
+        original_seed = PortSeed.n % NUM_PORT_SEEDS
+        free_seeds = [
+            seed
+            for seed in range(PortSeed.num_used, NUM_PORT_SEEDS)
+            if seed != original_seed
+        ]
+        # Start from a free seed that depends on the original seed, so that
+        # tests that hit an unavailable port at the same time are unlikely to
+        # move to the same seed.
+        start = original_seed % len(free_seeds) if free_seeds else 0
+
         tried_ports = []
-        for _ in range(MAX_PORT_RETRY):
+        for retry in range(MAX_PORT_RETRY):
             port = UniquePort.port_base[port_name] + n
             tried_ports.append(port)
             if is_port_available(port):
                 return port
-            # If we are running a lot of tests in parallel it's possible we get a
-            # collision. In this case the next ports are likely to collide as well,
-            # so we "jump" ports by the CPU count (aka the max number of concurrent
-            # test we are likely to run).
-            PortSeed.n = (PortSeed.n or 0) + (os.cpu_count() or 1)
+            if not free_seeds:
+                break
+            PortSeed.n = free_seeds[(start + retry) % len(free_seeds)]
             initialize_port(port_name)
 
         raise RuntimeError(
-            f"Could not find available {port_name} port after {MAX_PORT_RETRY} attempts (tried ports {tried_ports})."
+            f"Could not find available {port_name} port (tried ports {tried_ports}). "
+            "If another process uses ports in this range, set TEST_RUNNER_PORT_MIN "
+            "to use another range, or run fewer jobs in parallel."
         )
 
 

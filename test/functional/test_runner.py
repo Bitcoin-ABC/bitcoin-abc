@@ -33,6 +33,8 @@ from collections import deque
 from queue import Empty, Queue
 from typing import Set, Tuple
 
+from test_framework.util import NUM_PORT_SEEDS
+
 # Formatting. Default colors to empty strings.
 BOLD, GREEN, RED, GREY = ("", ""), ("", ""), ("", ""), ("", "")
 try:
@@ -151,7 +153,10 @@ TEST_PARAMS = {
 # we only run a test if its execution time in seconds does not exceed
 # EXTENDED_CUTOFF
 DEFAULT_EXTENDED_CUTOFF = 40
-DEFAULT_JOBS = os.cpu_count() or 1
+# Each job uses its own port seed. The port ranges of seeds beyond
+# NUM_PORT_SEEDS overlap with the ones of lower seeds, which can cause port
+# collisions between concurrent tests.
+DEFAULT_JOBS = min(os.cpu_count() or 1, NUM_PORT_SEEDS)
 
 SETUP_SCRIPTS_SUBDIR = "setup_scripts"
 
@@ -181,17 +186,19 @@ class TestCase:
         self.failfast_event = failfast_event
         self.flags = flags
 
-    def run(self):
+    def run(self, portseed, used_port_seeds):
         if self.failfast_event.is_set():
             return TestResult(self.test_num, self.test_case, "", "Skipped", 0, "", "")
 
-        portseed = self.test_num
-        portseed_arg = [f"--portseed={portseed}"]
+        portseed_arg = [
+            f"--portseed={portseed}",
+            f"--usedportseeds={used_port_seeds}",
+        ]
         log_stdout = tempfile.SpooledTemporaryFile(max_size=2**16)
         log_stderr = tempfile.SpooledTemporaryFile(max_size=2**16)
         test_argv = self.test_case.split()
         testname = re.sub(".py$", "", test_argv[0])
-        testdir = os.path.join(f"{self.tmpdir}", f"{testname}_{portseed}")
+        testdir = os.path.join(f"{self.tmpdir}", f"{testname}_{self.test_num}")
         tmpdir_arg = [f"--tmpdir={testdir}"]
         start_time = time.time()
         process = subprocess.Popen(
@@ -296,7 +303,11 @@ def main():
         "-j",
         type=int,
         default=DEFAULT_JOBS,
-        help="how many test scripts to run in parallel.",
+        help=(
+            "how many test scripts to run in parallel. The default is the number "
+            f"of CPUs, capped at {NUM_PORT_SEEDS} because a higher number may "
+            "cause port collisions between tests."
+        ),
     )
     parser.add_argument(
         "--keepcache",
@@ -697,11 +708,20 @@ def execute_test_processes(
                     sys.stdout.flush()
                     printed_status = True
 
-    def handle_test_cases():
+    def handle_test_cases(slot):
         """
         job_runner represents a single thread that is part of a worker pool.
         It waits for a test, then executes that test.
         It also reports start and result messages to handle_update_messages
+
+        The slot is the index of the worker in the pool. It is used as the
+        port seed of the tests run by this worker, so that tests running
+        concurrently never share a port range. Using the test number instead
+        would let a test reuse the range of a still running test once the
+        port seeds wrap around, which leads to collisions when one of them
+        temporarily releases a port (e.g. while restarting a node).
+        The number of jobs is passed to the tests too, so that a test that finds
+        a port unavailable moves to a seed that no other job uses.
         """
         while True:
             test = job_queue.get()
@@ -710,7 +730,7 @@ def execute_test_processes(
             # Signal that the test is starting to inform the poor waiting
             # programmer
             update_queue.put(test)
-            result = test.run()
+            result = test.run(portseed=slot, used_port_seeds=num_jobs)
             update_queue.put(result)
             job_queue.task_done()
 
@@ -724,8 +744,8 @@ def execute_test_processes(
     resultCollector.start()
 
     # Start some worker threads
-    for _ in range(num_jobs):
-        t = threading.Thread(target=handle_test_cases)
+    for slot in range(num_jobs):
+        t = threading.Thread(target=handle_test_cases, args=(slot,))
         t.daemon = True
         t.start()
 

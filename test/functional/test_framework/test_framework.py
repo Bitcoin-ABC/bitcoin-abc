@@ -230,6 +230,17 @@ class BitcoinTestFramework(metaclass=BitcoinTestMetaClass):
             ),
         )
         parser.add_argument(
+            "--usedportseeds",
+            dest="used_port_seeds",
+            default=0,
+            type=int,
+            help=(
+                "The number of port seeds used by concurrently running tests"
+                " (seeds 0 to N-1). If a port is unavailable, the test moves to"
+                " a seed outside of this range (default: %(default)s)"
+            ),
+        )
+        parser.add_argument(
             "--coveragedir",
             dest="coveragedir",
             help="Write tested RPC commands into this directory",
@@ -323,6 +334,7 @@ class BitcoinTestFramework(metaclass=BitcoinTestMetaClass):
         self.config = config
 
         PortSeed.n = self.options.port_seed
+        PortSeed.num_used = self.options.used_port_seeds
 
     def setup(self):
         """Call this method to start up the test framework object with options set."""
