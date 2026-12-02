@@ -529,16 +529,34 @@ macro_rules! get_optional_param {
 /// Generate the address.* variant of a scripthash.* endpoint
 macro_rules! address_wrapper {
     ($params:expr, $self:ident, $endpoint:ident) => {{
-        check_max_number_of_params!($params, 1);
+        address_wrapper!($params, $self, $endpoint, 1)
+    }};
+    // Forward the parameters after the address to the scripthash.* endpoint
+    ($params:expr, $self:ident, $endpoint:ident, $max_num_params:expr) => {{
+        check_max_number_of_params!($params, $max_num_params);
 
         let address = match get_param!($params, 0, "address")? {
             Value::String(v) => Ok(v),
             _ => Err(RPCError::CustomError(1, "Invalid address".to_string())),
         }?;
 
-        let scripthash = address_to_scripthash(&address)?;
+        let scripthash = json!(address_to_scripthash(&address)?.hex_be());
 
-        $self.$endpoint(json!([scripthash.hex_be()])).await
+        let scripthash_params = match $params {
+            Value::Array(mut arr) => {
+                arr[0] = scripthash;
+                Value::Array(arr)
+            }
+            Value::Object(mut obj) => {
+                obj.remove("address");
+                obj.insert("scripthash".to_string(), scripthash);
+                Value::Object(obj)
+            }
+            // Unreachable, get_param! fails for other types
+            _ => json!([scripthash]),
+        };
+
+        $self.$endpoint(scripthash_params).await
     }};
 }
 
@@ -2707,7 +2725,7 @@ impl ChronikElectrumRPCBlockchainEndpoint {
         &self,
         params: Value,
     ) -> Result<Value, RPCError> {
-        check_max_number_of_params!(params, 1);
+        check_max_number_of_params!(params, 3);
 
         let script_hash_hex = match get_param!(params, 0, "scripthash")? {
             Value::String(v) => Ok(v),
@@ -2721,13 +2739,36 @@ impl ChronikElectrumRPCBlockchainEndpoint {
                 RPCError::CustomError(1, "Invalid scripthash".to_string())
             })?;
 
+        // The confirmed history is returned for the block height range
+        // [from_height, to_height). A to_height of -1 means up to the chain
+        // tip, and is the only case where the mempool txs are also returned.
+        let from_height = json_to_u31(
+            get_optional_param!(params, 1, "from_height", json!(0))?,
+            "Invalid from_height",
+        )?;
+        let to_height =
+            match get_optional_param!(params, 2, "to_height", json!(-1))? {
+                Value::Number(n) if n.as_i64() == Some(-1) => None,
+                to_height => Some(json_to_u31(to_height, "Invalid to_height")?),
+            };
+        if let Some(to_height) = to_height {
+            if from_height > to_height {
+                return Err(RPCError::CustomError(
+                    1,
+                    "Invalid range: from_height must be lower than or equal \
+                     to to_height"
+                        .to_string(),
+                ));
+            }
+        }
+
         let indexer = self.indexer.read().await;
         let history = get_scripthash_history(
             script_hash,
             &indexer,
             &self.node,
-            0,
-            None,
+            from_height,
+            to_height,
             self.max_history as usize,
         )
         .await?;
@@ -2754,7 +2795,7 @@ impl ChronikElectrumRPCBlockchainEndpoint {
         &self,
         params: Value,
     ) -> Result<Value, RPCError> {
-        address_wrapper!(params, self, scripthash_get_history)
+        address_wrapper!(params, self, scripthash_get_history, 3)
     }
 
     #[rpc_method(name = "scripthash.listunspent")]

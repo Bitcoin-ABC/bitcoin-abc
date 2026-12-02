@@ -1103,6 +1103,43 @@ class ChronikElectrumBlockchain(BitcoinTestFramework):
                 },
             )
 
+        for from_height, to_height, message in (
+            (-1, -1, "Invalid from_height"),
+            ("0", -1, "Invalid from_height"),
+            (1.5, -1, "Invalid from_height"),
+            (2**31, -1, "Invalid from_height"),
+            (0, -2, "Invalid to_height"),
+            (0, "-1", "Invalid to_height"),
+            (0, 2**31, "Invalid to_height"),
+            (
+                2,
+                1,
+                "Invalid range: from_height must be lower than or equal to to_height",
+            ),
+        ):
+            assert_equal(
+                self.client.blockchain.scripthash.get_history(
+                    32 * "ff", from_height, to_height
+                ).error,
+                {"code": 1, "message": message},
+            )
+            assert_equal(
+                self.client.blockchain.address.get_history(
+                    ADDRESS_ECREG_P2SH_OP_TRUE, from_height, to_height
+                ).error,
+                {"code": 1, "message": message},
+            )
+        assert_equal(
+            self.client.blockchain.scripthash.get_history(32 * "ff", 0, -1, 0).error,
+            {"code": -32602, "message": "Expected at most 3 parameters"},
+        )
+        assert_equal(
+            self.client.blockchain.address.get_history(
+                ADDRESS_ECREG_P2SH_OP_TRUE, 0, -1, 0
+            ).error,
+            {"code": -32602, "message": "Expected at most 3 parameters"},
+        )
+
         # valid hash, but not associated with any known script
         assert_equal(
             self.client.blockchain.scripthash.get_balance(32 * "ff").result,
@@ -1182,6 +1219,33 @@ class ChronikElectrumBlockchain(BitcoinTestFramework):
             self.client.blockchain.address.get_balance(address).result,
             balance,
         )
+
+        # The wallet script has a long history (more than one chronik DB page of
+        # 1000 txs), check the block height ranges against the full history.
+        full_history = self.client.blockchain.scripthash.get_history(scripthash).result
+        self.log.info(f"Wallet script history has {len(full_history)} txs")
+        tip = self.node.getblockcount()
+        for from_height, to_height in (
+            (0, tip + 1),
+            (1, 2),
+            (100, 101),
+            (150, 250),
+            (tip // 2, tip),
+            (tip, tip + 1),
+            (tip, -1),
+            (tip + 1, -1),
+        ):
+            assert_equal(
+                self.client.blockchain.scripthash.get_history(
+                    scripthash, from_height, to_height
+                ).result,
+                [
+                    tx
+                    for tx in full_history
+                    if tx["height"] >= from_height
+                    and (to_height == -1 or tx["height"] < to_height)
+                ],
+            )
 
         tx = self.wallet.send_self_transfer(from_node=self.node)
         balance = self.client.blockchain.scripthash.get_balance(scripthash).result
@@ -1299,6 +1363,51 @@ class ChronikElectrumBlockchain(BitcoinTestFramework):
             assert_equal(actual_history, expected_history)
             assert_equal(actual_utxos, expected_utxos)
             assert_equal(actual_mempool, expected_mempool)
+
+            # Check the history for various block height ranges. The confirmed
+            # txs are returned for [from_height, to_height), and the mempool
+            # txs only if to_height is -1.
+            def get_history_range(from_height, to_height):
+                history = self.client.blockchain.scripthash.get_history(
+                    scripthash, from_height, to_height
+                ).result
+                assert_equal(
+                    self.client.blockchain.address.get_history(
+                        address, from_height, to_height
+                    ).result,
+                    history,
+                )
+                # Named parameters
+                assert_equal(
+                    self.client.blockchain.address.get_history(
+                        address=address, from_height=from_height, to_height=to_height
+                    ).result,
+                    history,
+                )
+                return history
+
+            tip = self.node.getblockcount()
+            conf_history = [tx for tx in expected_history if tx["height"] > 0]
+            unconf_history = [tx for tx in expected_history if tx["height"] <= 0]
+            heights = sorted({tx["height"] for tx in conf_history})
+            assert_equal(get_history_range(0, -1), expected_history)
+            for from_height in [0] + heights + [tip, tip + 1]:
+                assert_equal(
+                    get_history_range(from_height, -1),
+                    [tx for tx in conf_history if tx["height"] >= from_height]
+                    + unconf_history,
+                )
+                for to_height in [from_height, from_height + 1, tip + 1, tip + 100]:
+                    if to_height < from_height:
+                        continue
+                    assert_equal(
+                        get_history_range(from_height, to_height),
+                        [
+                            tx
+                            for tx in conf_history
+                            if from_height <= tx["height"] < to_height
+                        ],
+                    )
 
         assert_scripthash_balance_and_history()
 
@@ -1459,6 +1568,27 @@ class ChronikElectrumBlockchain(BitcoinTestFramework):
                 "code": 1,
                 "message": msg,
             },
+        )
+        # The history can still be fetched in smaller block height ranges, e.g.
+        # without the mempool txs.
+        tip = self.node.getblockcount()
+        assert_equal(
+            self.client.blockchain.scripthash.get_history(
+                scripthash, 0, tip + 1
+            ).result,
+            [tx for tx in history if tx["height"] > 0],
+        )
+        assert_equal(
+            sorted(
+                self.client.blockchain.scripthash.get_history(
+                    scripthash, tip + 1
+                ).result,
+                key=lambda tx: tx["tx_hash"],
+            ),
+            sorted(
+                [tx for tx in history if tx["height"] <= 0],
+                key=lambda tx: tx["tx_hash"],
+            ),
         )
         # But the listunspent RPC is unaffected.
         assert_equal(
