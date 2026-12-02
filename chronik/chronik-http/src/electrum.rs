@@ -57,7 +57,10 @@ use rustls::{
 use serde_json::{json, Map, Value};
 use sha2::Digest;
 use thiserror::Error;
-use tokio::sync::{oneshot, watch, Mutex};
+use tokio::sync::{
+    broadcast::error::{RecvError, TryRecvError},
+    oneshot, watch, Mutex,
+};
 use versions::Versioning;
 
 use crate::{
@@ -1485,27 +1488,41 @@ impl ChronikElectrumRPCBlockchainEndpoint {
 
                         loop {
                             let tx_msg = tokio::select! {
-                                tx_msg = recv.recv() => {
-                                    let Ok(tx_msg) = tx_msg else {
-                                        // Error, disconnect
-                                        break;
-                                    };
-                                    tx_msg
-                                }
+                                tx_msg = recv.recv() => tx_msg,
                                 _ = &mut cancel_rx => break,
                                 _ = wait_until_cancelled(
                                     shutdown_rx.clone(),
                                 ) => break,
                             };
 
-                            // We want all the events except finalization (this
-                            // might change in the future):
-                            // - added to mempool
-                            // - removed from mempool
-                            // - confirmed
-                            if let TxMsgType::Finalized(_) = tx_msg.msg_type {
-                                continue;
+                            match tx_msg {
+                                // We want all the events except finalization
+                                // (this might change in the future):
+                                // - added to mempool
+                                // - removed from mempool
+                                // - confirmed
+                                Ok(tx_msg) => {
+                                    if let TxMsgType::Finalized(_) =
+                                        tx_msg.msg_type
+                                    {
+                                        continue;
+                                    }
+                                }
+                                // We missed some events because the channel
+                                // was full. That's fine: we're recomputing the
+                                // status from the current state anyway.
+                                Err(RecvError::Lagged(_)) => {}
+                                Err(RecvError::Closed) => break,
                             }
+
+                            // The status reflects the current state, so a
+                            // single computation covers all the queued
+                            // events. This avoids recomputing it once per tx
+                            // (e.g. for each tx of a block), which could make
+                            // the subscription lag further behind.
+                            while let Ok(_) | Err(TryRecvError::Lagged(_)) =
+                                recv.try_recv()
+                            {}
 
                             if let Ok(status) = get_scripthash_status(
                                 script_hash,
@@ -1627,13 +1644,14 @@ impl ChronikElectrumRPCBlockchainEndpoint {
 
                     loop {
                         let block_msg = tokio::select! {
-                            block_msg = block_subs.recv() => {
-                                let Ok(block_msg) = block_msg else {
-                                    // Error, disconnect
-                                    break;
-                                };
-                                block_msg
-                            }
+                            block_msg = block_subs.recv() => match block_msg {
+                                Ok(block_msg) => block_msg,
+                                // We missed some blocks because the channel
+                                // was full. The queued ones will still notify
+                                // the client of the latest tip.
+                                Err(RecvError::Lagged(_)) => continue,
+                                Err(RecvError::Closed) => break,
+                            },
                             _ = &mut cancel_rx => break,
                             _ = wait_until_cancelled(
                                 shutdown_rx.clone(),
@@ -1819,26 +1837,30 @@ impl ChronikElectrumRPCBlockchainEndpoint {
 
                         loop {
                             let tx_msg = tokio::select! {
-                                tx_msg = recv.recv() => {
-                                    let Ok(tx_msg) = tx_msg else {
-                                        // Error, disconnect
-                                        break;
-                                    };
-                                    tx_msg
-                                }
+                                tx_msg = recv.recv() => tx_msg,
                                 _ = &mut cancel_rx => break,
                                 _ = wait_until_cancelled(
                                     shutdown_rx.clone(),
                                 ) => break,
                             };
 
-                            // We want all the events except finalization (this
-                            // might change in the future):
-                            // - added to mempool
-                            // - removed from mempool
-                            // - confirmed
-                            if let TxMsgType::Finalized(_) = tx_msg.msg_type {
-                                continue;
+                            match tx_msg {
+                                // We want all the events except finalization
+                                // (this might change in the future):
+                                // - added to mempool
+                                // - removed from mempool
+                                // - confirmed
+                                Ok(tx_msg) => {
+                                    if let TxMsgType::Finalized(_) =
+                                        tx_msg.msg_type
+                                    {
+                                        continue;
+                                    }
+                                }
+                                // We missed some events because the channel
+                                // was full, notify the current height.
+                                Err(RecvError::Lagged(_)) => {}
+                                Err(RecvError::Closed) => break,
                             }
 
                             let indexer = indexer_clone.read().await;

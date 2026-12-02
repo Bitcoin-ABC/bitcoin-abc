@@ -1906,6 +1906,37 @@ class ChronikElectrumBlockchain(BitcoinTestFramework):
 
         assert_equal(self.client.blockchain.address.unsubscribe(address).result, True)
 
+        self.log.info(
+            "A block with many txs for a subscribed script does not drop the "
+            "subscription"
+        )
+        scripthash = hex_be_sha256(self.wallet.get_scriptPubKey())
+        sub_status = self.client.blockchain.scripthash.subscribe(scripthash).result
+        # More txs than the capacity of the script subscription channel. They
+        # are all notified while the block is connected, so the subscription
+        # task cannot consume them as they arrive.
+        txs = sorted(
+            (self.wallet.create_self_transfer(confirmed_only=True) for _ in range(50)),
+            key=lambda tx: tx["txid"],
+        )
+        self.generateblock(
+            self.node, ADDRESS_ECREG_UNSPENDABLE, [tx["hex"] for tx in txs]
+        )
+        self.wallet.rescan_utxos()
+        last_status = check_notification([self.client], scripthash, sub_status)
+        # The subscription is still alive and the status is up to date
+        assert_equal(
+            self.client.blockchain.scripthash.subscribe(scripthash).result,
+            last_status,
+        )
+        self.wallet.send_self_transfer(from_node=self.node)
+        check_notification([self.client], scripthash, last_status)
+        assert_equal(
+            self.client.blockchain.scripthash.unsubscribe(scripthash).result, True
+        )
+        # Don't leave the tx in the mempool for the next tests
+        self.generate(self.wallet, 1)
+
     def test_address_get_scripthash(self):
         self.log.info("Test the blockchain.address.get_scripthash endpoint")
 
