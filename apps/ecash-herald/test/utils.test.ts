@@ -16,11 +16,28 @@ import {
     bigNumberAmountToLocaleString,
     containsOnlyPrintableAscii,
     toXec,
+    safeEncodeOutputScript,
 } from '../src/utils';
 import templates from './mocks/templates';
 const { addressPreviews, mockCoingeckoPrices } = templates;
 
 describe('ecash-telegram-bot utils.js functions', function () {
+    it('safeEncodeOutputScript encodes standard P2PKH scripts', function () {
+        assert.strictEqual(
+            safeEncodeOutputScript(
+                '76a914f1c075a01882ae0972f95d3a4177c86c852b7d9188ac',
+            ),
+            'ecash:qrcuqadqrzp2uztjl9wn5sthepkg22majylrprqkuk',
+        );
+    });
+    it('safeEncodeOutputScript returns an other: preview for bare multisig', function () {
+        const bareMultisig =
+            '512103af54a06bb9e6109a0b58365422e18dc5d26b03a6c3d3b76104dce17fb4879b4421039ead7a58801b5a15abe539bcdff15b0ad803df7772e3185e61c97e665f8899032103b9b7076e2932d49e06bc488db2710fac6be3c53291db30977b85636d0b42717653ae';
+        assert.strictEqual(
+            safeEncodeOutputScript(bareMultisig),
+            `other:${bareMultisig.slice(-8)}`,
+        );
+    });
     it('returnAddressPreview converts a valid ecash: address into an abbreviated preview at various slice sizes', function () {
         for (let i = 0; i < addressPreviews.length; i += 1) {
             const { address, preview, sliceSize } = addressPreviews[i];

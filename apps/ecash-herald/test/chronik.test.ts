@@ -15,6 +15,7 @@ import {
     getTokenInfoMap,
     getAllBlockTxs,
     getBlocksAgoFromChaintipByTimestamp,
+    getOutputscriptInfoMap,
     TokenInfoMap,
 } from '../src/chronik';
 import {
@@ -25,6 +26,13 @@ import {
     powTokenId,
     swapTxid,
 } from './mocks/mockChronikCalls';
+import { getEmojiFromBalanceSats } from '../src/utils';
+
+// Bare 1-of-3 CHECKMULTISIG — not encodable as cashaddr / chronik.script()
+const BARE_MULTISIG_OUTPUTSCRIPT =
+    '512103af54a06bb9e6109a0b58365422e18dc5d26b03a6c3d3b76104dce17fb4879b4421039ead7a58801b5a15abe539bcdff15b0ad803df7772e3185e61c97e665f8899032103b9b7076e2932d49e06bc488db2710fac6be3c53291db30977b85636d0b42717653ae';
+const P2PKH_OUTPUTSCRIPT = '76a914f1c075a01882ae0972f95d3a4177c86c852b7d9188ac';
+const P2PKH_HASH = 'f1c075a01882ae0972f95d3a4177c86c852b7d91';
 
 describe('chronik.js functions', function () {
     it('getTokenInfoMap returns a map of expected format given an array of tokenIds', async function () {
@@ -387,6 +395,50 @@ describe('chronik.js functions', function () {
             {
                 name: 'Error',
                 message: 'Start block more than 200 off our original guess',
+            },
+        );
+    });
+    it('getOutputscriptInfoMap skips unsupported scripts such as bare multisig', async function () {
+        const mockedChronik = new MockChronikClient();
+        const balanceSats = 100000n;
+        mockedChronik.setUtxosByScript('p2pkh', P2PKH_HASH, [
+            {
+                outpoint: { txid: '11'.repeat(32), outIdx: 0 },
+                blockHeight: -1,
+                isCoinbase: false,
+                sats: balanceSats,
+                isFinal: false,
+            },
+        ]);
+
+        const outputScriptInfoMap = await getOutputscriptInfoMap(
+            mockedChronik as unknown as ChronikClient,
+            new Set([P2PKH_OUTPUTSCRIPT, BARE_MULTISIG_OUTPUTSCRIPT]),
+        );
+
+        assert.notStrictEqual(outputScriptInfoMap, false);
+        assert.strictEqual(
+            (outputScriptInfoMap as Map<string, unknown>).has(
+                BARE_MULTISIG_OUTPUTSCRIPT,
+            ),
+            false,
+        );
+        assert.deepEqual(
+            (outputScriptInfoMap as Map<string, unknown>).get(
+                P2PKH_OUTPUTSCRIPT,
+            ),
+            {
+                emoji: getEmojiFromBalanceSats(balanceSats),
+                balanceSats,
+                utxos: [
+                    {
+                        outpoint: { txid: '11'.repeat(32), outIdx: 0 },
+                        blockHeight: -1,
+                        isCoinbase: false,
+                        sats: balanceSats,
+                        isFinal: false,
+                    },
+                ],
             },
         );
     });

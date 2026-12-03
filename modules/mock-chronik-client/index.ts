@@ -18,6 +18,7 @@ import {
     Utxo,
     TokenIdUtxos,
     ScriptRef,
+    ScriptType,
     ScriptUtxo,
     ScriptUtxos,
     WsConfig,
@@ -28,6 +29,19 @@ import {
 import * as ws from 'ws';
 
 const CHRONIK_DEFAULT_PAGESIZE = 25;
+
+type ScriptHistoryUtxos = {
+    history: Tx[] | Error;
+    utxos: ScriptUtxo[] | Error;
+};
+
+type ScriptHistoryUtxosMethods = {
+    history: (
+        pageNumer?: number,
+        pageSize?: number,
+    ) => Promise<TxHistoryPage | Error>;
+    utxos: () => Promise<ScriptUtxos | Error>;
+};
 
 // Properly this should be AgoraOffer, but the mock will work with anything
 // I do not think we should add ecash-agora as a dep just for this type
@@ -218,8 +232,6 @@ export class MockAgora implements MockAgoraInterface {
     }
 }
 
-type AddressType = 'p2sh' | 'p2pkh';
-
 /**
  * Object where we store expected the values we want to get when
  * we make ChronikClient calls
@@ -232,20 +244,7 @@ interface MockChronikClientMockedResponses {
     broadcastTx: { [key: string | number]: { txid: string } | Error };
     blockchainInfo: BlockchainInfo | Error | object;
     chronikInfo: { version: string } | Error;
-    script: {
-        p2pkh: {
-            [key: string | number]: {
-                history: Tx[] | Error;
-                utxos: ScriptUtxo[] | Error;
-            };
-        };
-        p2sh: {
-            [key: string | number]: {
-                history: Tx[] | Error;
-                utxos: ScriptUtxo[] | Error;
-            };
-        };
-    };
+    script: Record<ScriptType, { [key: string | number]: ScriptHistoryUtxos }>;
     address: {
         [key: string | number]: {
             history: Tx[] | Error;
@@ -276,26 +275,7 @@ interface MockChronikClientMockedResponses {
  * another address in the mock
  */
 interface MockChronikClientMockedMethods {
-    script: {
-        p2pkh: {
-            [key: string]: {
-                history: (
-                    pageNumer?: number,
-                    pageSize?: number,
-                ) => Promise<TxHistoryPage | Error>;
-                utxos: () => Promise<ScriptUtxos | Error>;
-            };
-        };
-        p2sh: {
-            [key: string]: {
-                history: (
-                    pageNumer?: number,
-                    pageSize?: number,
-                ) => Promise<TxHistoryPage | Error>;
-                utxos: () => Promise<ScriptUtxos | Error>;
-            };
-        };
-    };
+    script: Record<ScriptType, { [key: string]: ScriptHistoryUtxosMethods }>;
     address: {
         [key: string]: {
             history: (
@@ -350,11 +330,11 @@ export class MockChronikClient {
             address: {},
             tokenId: {},
             lokadId: {},
-            script: { p2sh: {}, p2pkh: {} },
+            script: { p2pkh: {}, p2sh: {}, p2pk: {}, other: {} },
             broadcastTx: {},
         };
         this.mockedMethods = {
-            script: { p2pkh: {}, p2sh: {} },
+            script: { p2pkh: {}, p2sh: {}, p2pk: {}, other: {} },
             address: {},
             tokenId: {},
             lokadId: {},
@@ -448,7 +428,7 @@ export class MockChronikClient {
     };
 
     // Return assigned script mocks
-    script = (type: AddressType, hash: string) => {
+    script = (type: ScriptType, hash: string) => {
         return this.mockedMethods.script[type][hash];
     };
 
@@ -540,7 +520,7 @@ export class MockChronikClient {
     };
 
     setTxHistoryByScript = (
-        type: AddressType,
+        type: ScriptType,
         hash: string,
         history: Tx[] | Error,
     ) => {
@@ -573,7 +553,7 @@ export class MockChronikClient {
 
     // Set utxos to custom response; must be called after setScript
     setUtxosByScript = (
-        type: AddressType,
+        type: ScriptType,
         hash: string,
         utxos: ScriptUtxo[] | Error,
     ) => {
@@ -717,7 +697,7 @@ export class MockChronikClient {
         };
     }
 
-    private _setScript(type: AddressType, hash: string) {
+    private _setScript(type: ScriptType, hash: string) {
         if (typeof this.mockedResponses.script[type][hash] === 'undefined') {
             this.mockedResponses.script[type][hash] = {
                 history: [],
@@ -760,13 +740,24 @@ export class MockChronikClient {
     }
 
     private _getScriptUtxos(
-        type: AddressType,
+        type: ScriptType,
         hash: string,
         utxos: ScriptUtxo[],
     ): ScriptUtxos {
-        const outputScript = getOutputScriptFromAddress(
-            encodeCashAddress('ecash', type, hash),
-        );
+        let outputScript: string;
+        if (type === 'p2pkh' || type === 'p2sh') {
+            outputScript = getOutputScriptFromAddress(
+                encodeCashAddress('ecash', type, hash),
+            );
+        } else if (type === 'other') {
+            // Payload is the full locking script hex
+            outputScript = hash;
+        } else {
+            // p2pk: payload is the pubkey hex; build <push pk> OP_CHECKSIG
+            const pkBytes = hash.length / 2;
+            const pushOp = pkBytes.toString(16).padStart(2, '0');
+            outputScript = `${pushOp}${hash}ac`;
+        }
         return { outputScript, utxos };
     }
 
@@ -783,16 +774,15 @@ export class MockChronikClient {
 
     private _batchUtxosRowForScript(script: ScriptRef): ScriptUtxos {
         const { scriptType, payload } = script;
-        if (scriptType === 'p2pkh' || scriptType === 'p2sh') {
-            const scriptEntry =
-                this.mockedResponses.script[scriptType][payload];
-            if (scriptEntry !== undefined) {
-                const raw = scriptEntry.utxos;
-                if (raw instanceof Error) {
-                    throw raw;
-                }
-                return this._getScriptUtxos(scriptType, payload, raw);
+        const scriptEntry = this.mockedResponses.script[scriptType]?.[payload];
+        if (scriptEntry !== undefined) {
+            const raw = scriptEntry.utxos;
+            if (raw instanceof Error) {
+                throw raw;
             }
+            return this._getScriptUtxos(scriptType, payload, raw);
+        }
+        if (scriptType === 'p2pkh' || scriptType === 'p2sh') {
             for (const address of Object.keys(this.mockedResponses.address)) {
                 let decoded;
                 try {
@@ -809,26 +799,22 @@ export class MockChronikClient {
                     return this._getAddressUtxos(address, raw as ScriptUtxo[]);
                 }
             }
-            return this._getScriptUtxos(scriptType, payload, []);
         }
-        throw new Error(
-            `MockChronikClient.batchUtxos does not support scriptType ${script.scriptType}`,
-        );
+        return this._getScriptUtxos(scriptType, payload, []);
     }
 
-    /** Resolved tx-history array for p2pkh/p2sh batch helpers. */
+    /** Resolved tx-history array for script batch helpers. */
     private _txHistoryArrayForScript(script: ScriptRef): Tx[] {
         const { scriptType, payload } = script;
-        if (scriptType === 'p2pkh' || scriptType === 'p2sh') {
-            const scriptEntry =
-                this.mockedResponses.script[scriptType][payload];
-            if (scriptEntry !== undefined) {
-                const raw = scriptEntry.history;
-                if (raw instanceof Error) {
-                    throw raw;
-                }
-                return raw;
+        const scriptEntry = this.mockedResponses.script[scriptType]?.[payload];
+        if (scriptEntry !== undefined) {
+            const raw = scriptEntry.history;
+            if (raw instanceof Error) {
+                throw raw;
             }
+            return raw;
+        }
+        if (scriptType === 'p2pkh' || scriptType === 'p2sh') {
             for (const address of Object.keys(this.mockedResponses.address)) {
                 let decoded;
                 try {
@@ -845,11 +831,8 @@ export class MockChronikClient {
                     return raw as Tx[];
                 }
             }
-            return [];
         }
-        throw new Error(
-            `MockChronikClient.batchSummary does not support scriptType ${script.scriptType}`,
-        );
+        return [];
     }
 
     // Method to get paginated tx history with same variables as chronik
@@ -982,7 +965,7 @@ export class MockWsEndpoint {
      * Subscribe to the given script type and payload.
      * For "p2pkh", `scriptPayload` is the 20 byte public key hash.
      */
-    public subscribeToScript(type: AddressType, payload: string) {
+    public subscribeToScript(type: ScriptType, payload: string) {
         // Build sub according to chronik expected type
         const subscription: WsSubScriptClient = {
             scriptType: type,
@@ -993,7 +976,7 @@ export class MockWsEndpoint {
     }
 
     /** Unsubscribe from the given script type and payload. */
-    public unsubscribeFromScript(type: AddressType, payload: string) {
+    public unsubscribeFromScript(type: ScriptType, payload: string) {
         // Find the requested unsub script and remove it
         const unsubIndex = this.subs.scripts.findIndex(
             sub => sub.scriptType === type && sub.payload === payload,

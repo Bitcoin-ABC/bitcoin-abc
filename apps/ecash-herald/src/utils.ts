@@ -9,6 +9,22 @@ import addressDirectory from '../constants/addresses';
 import { consume } from 'ecash-lib';
 import { MemoryCache } from 'cache-manager';
 import { CryptoTicker, Fiat } from 'ecash-price';
+import { encodeOutputScript } from 'ecashaddrjs';
+
+/**
+ * Encode a locking script as cashaddr. Falls back to an "other" preview for
+ * scripts that are not convertible to an address (e.g. bare multisig or p2pk).
+ */
+export const safeEncodeOutputScript = (
+    outputScript: string,
+    prefix?: string,
+): string => {
+    try {
+        return encodeOutputScript(outputScript, prefix);
+    } catch {
+        return `other:${outputScript.slice(-8)}`;
+    }
+};
 
 export const returnAddressPreview = (
     cashAddress: string,

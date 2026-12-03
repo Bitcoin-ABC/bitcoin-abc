@@ -85,8 +85,20 @@ export const getOutputscriptInfoMap = async (
     // For each outputScript, create a promise to get its balance and add
     // info related to this balance to outputScriptInfoMap
     outputScripts.forEach(outputScript => {
-        // Decode output script
-        const { type, hash } = getTypeAndHashFromOutputScript(outputScript);
+        // Decode output script. Skip scripts that are not P2PKH/P2SH
+        // (e.g. bare multisig, p2pk). Chronik indexes those under distinct
+        // types/payloads; cashaddr helpers only understand p2pkh/p2sh.
+        let type: string;
+        let hash: string;
+        try {
+            ({ type, hash } = getTypeAndHashFromOutputScript(outputScript));
+        } catch (err) {
+            console.log(
+                `Skipping unsupported outputScript in getOutputscriptInfoMap: ${outputScript}`,
+                err,
+            );
+            return;
+        }
         outputScriptInfoPromises.push(
             new Promise((resolve, reject) => {
                 chronik

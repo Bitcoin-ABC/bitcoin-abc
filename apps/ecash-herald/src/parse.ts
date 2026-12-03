@@ -49,6 +49,7 @@ import {
     satsToFormattedValue,
     returnAddressPreview,
     containsOnlyPrintableAscii,
+    safeEncodeOutputScript,
 } from './utils';
 import { CoinDanceStaker } from './events';
 import lokadMap from '../constants/lokad';
@@ -1515,7 +1516,7 @@ export const getEncryptedCashtabMsg = (
     }
 
     let msgRecipientString = `${returnAddressPreview(
-        encodeOutputScript(receivingOutputscripts[0]),
+        safeEncodeOutputScript(receivingOutputscripts[0]),
     )}`;
     if (receivingOutputscripts.length > 1) {
         // Subtract 1 because you have already rendered one receiving address
@@ -1968,7 +1969,7 @@ export const getBlockTgMessage = (
                 }
                 case opReturn.knownApps.cashtabMsgEncrypted.app: {
                     msg = getEncryptedCashtabMsg(
-                        encodeOutputScript(
+                        safeEncodeOutputScript(
                             xecSendingOutputScripts.values().next().value!,
                         ), // Assume first input is sender
                         xecReceivingOutputs,
@@ -1981,7 +1982,7 @@ export const getBlockTgMessage = (
                 case opReturn.knownApps.airdrop.app: {
                     msg = getAirdropTgMsg(
                         stackArray!,
-                        encodeOutputScript(
+                        safeEncodeOutputScript(
                             xecSendingOutputScripts.values().next().value!,
                         ), // Assume first input is sender
                         xecReceivingOutputs,
@@ -2297,7 +2298,7 @@ export const getBlockTgMessage = (
                     );
 
                 const tokenBurningAddressStr = returnAddressPreview(
-                    encodeOutputScript(
+                    safeEncodeOutputScript(
                         xecSendingOutputScripts.values().next().value!,
                     ),
                 );
@@ -2379,7 +2380,7 @@ export const getBlockTgMessage = (
                           xecSendingOutputScripts.size > 1
                               ? `${xecSendingOutputScripts.size} addresses`
                               : returnAddressPreview(
-                                    encodeOutputScript(
+                                    safeEncodeOutputScript(
                                         xecSendingOutputScripts.values().next()
                                             .value!,
                                     ),
@@ -2397,7 +2398,7 @@ export const getBlockTgMessage = (
             }/tx/${txid}">${displayedSentAmount} for ${displayedTxFee}</a>${
                 xecSenderEmoji !== '' || xecReceiverEmoji !== ''
                     ? ` ${xecSenderEmoji}${returnAddressPreview(
-                          encodeOutputScript(
+                          safeEncodeOutputScript(
                               xecSendingOutputScripts.values().next().value!,
                           ),
                       )} ${config.emojis.arrowRight} ${
@@ -2405,7 +2406,7 @@ export const getBlockTgMessage = (
                           xecSendingOutputScripts.values().next().value
                               ? 'itself'
                               : `${xecReceiverEmoji}${returnAddressPreview(
-                                    encodeOutputScript(
+                                    safeEncodeOutputScript(
                                         xecReceivingAddressOutputs.keys().next()
                                             .value!,
                                     ),
@@ -4017,7 +4018,7 @@ export const summarizeTxHistory = (
         const staker = topStakers[i];
         const { count } = staker[1];
         const pct = (100 * (count / blockCount)).toFixed(0);
-        const addr = encodeOutputScript(staker[0]);
+        const addr = safeEncodeOutputScript(staker[0]);
         let thisStakerPercentStake;
         if (
             typeof activeStakers !== 'undefined' &&
@@ -4035,12 +4036,13 @@ export const summarizeTxHistory = (
             }
         }
 
+        // Scripts not convertible to cashaddr have no explorer address page
+        const addrPreview = returnAddressPreview(addr);
+        const addrHtml = addr.startsWith('other:')
+            ? addrPreview
+            : `<a href="${config.blockExplorer}/address/${addr}">${addrPreview}</a>`;
         tgMsg.push(
-            `${i + 1}. ${`<a href="${
-                config.blockExplorer
-            }/address/${addr}">${returnAddressPreview(addr)}</a>`}, ${
-                staker[1].count
-            } <i>(${pct}%${
+            `${i + 1}. ${addrHtml}, ${staker[1].count} <i>(${pct}%${
                 typeof thisStakerPercentStake !== 'undefined'
                     ? ` won, ${thisStakerPercentStake} expected`
                     : ''
