@@ -294,6 +294,8 @@ export const BalanceFiat = styled.div<{ balanceVisible: boolean }>`
 /** "% staked" — only the "staked" word is a link (see StakedLink). */
 export const StakedPercent = styled.div<{ balanceVisible: boolean }>`
     display: inline-flex;
+    max-width: 100%;
+    white-space: nowrap;
     align-items: center;
     gap: 4px;
     margin-top: 2px;
@@ -306,6 +308,13 @@ export const StakedPercent = styled.div<{ balanceVisible: boolean }>`
         props.balanceVisible
             ? `0 0 15px ${props.theme.secondaryText}`
             : 'none'};
+
+    /* Links keep amounts hidden on hover too */
+    ${props =>
+        props.balanceVisible &&
+        `a, a:hover {
+        color: transparent;
+    }`}
 
     @media (max-width: 768px) {
         font-size: 12px;
@@ -337,6 +346,22 @@ export const HeaderApy = styled.span`
     }
     @media (max-width: 768px) {
         display: none;
+    }
+`;
+
+/**
+ * Monthly staking estimate after the APY. Kept on one line, cut with an
+ * ellipsis if the card is too narrow, so the card height never changes.
+ */
+export const HeaderEarnings = styled.span`
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    &::before {
+        content: '·';
+        margin: 0 4px;
+        opacity: 0.6;
     }
 `;
 

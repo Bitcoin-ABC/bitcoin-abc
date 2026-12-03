@@ -10,6 +10,7 @@ import { theme } from 'assets/styles/theme';
 import { MemoryRouter } from 'react-router';
 import { WalletProvider } from 'wallet/context';
 import App from 'components/App/App';
+import { formatCompactXec, getStakingEarnings } from 'components/Header';
 import CashtabSettings from 'config/CashtabSettings';
 import { ActiveCashtabWallet } from 'wallet';
 import { prepareContext, mockPrice, mockFirmaForex } from 'test';
@@ -271,12 +272,90 @@ describe('<Header />', () => {
             'href',
             '/stake',
         );
+        // 9,513.12 XECX is below the daily reward minimum: no estimate
+        expect(
+            screen.queryByTitle('Estimated staking earnings'),
+        ).not.toBeInTheDocument();
 
         await waitFor(() => {
             expect(screen.getByTitle('Balance XEC Fiat')).toHaveTextContent(
                 '$0.57 USD',
             );
         });
+    });
+
+    it('shows estimated monthly earnings next to % staked for stakers earning daily', async () => {
+        const walletWithXecx: ActiveCashtabWallet = {
+            ...walletWithXecAndTokensActive,
+            name: 'MyWallet',
+            state: {
+                ...walletWithXecAndTokensActive.state,
+                slpUtxos: [
+                    ...walletWithXecAndTokensActive.state.slpUtxos,
+                    {
+                        outpoint: {
+                            txid: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+                            outIdx: 1,
+                        },
+                        blockHeight: -1,
+                        isCoinbase: false,
+                        sats: 546n,
+                        isFinal: true,
+                        token: {
+                            tokenId: appConfig.vipTokens.xecx.tokenId,
+                            tokenType: {
+                                protocol: 'ALP',
+                                type: 'ALP_TOKEN_TYPE_STANDARD',
+                                number: 0,
+                            },
+                            atoms: 20_000_000n,
+                            isMintBaton: false,
+                        },
+                    },
+                ],
+                tokens: new Map([
+                    ...walletWithXecAndTokensActive.state.tokens,
+                    [appConfig.vipTokens.xecx.tokenId, '200000.00'],
+                ]),
+            },
+        };
+
+        const tokenMocks = new Map();
+        tokenMocks.set(
+            '3fee3384150b030490b7bee095a63900f66a45f2d8e3002ae2cf17ce3ef4d109',
+            {
+                tx: bearTokenAndTx.tx,
+                tokenInfo: bearTokenAndTx.token,
+            },
+        );
+        tokenMocks.set(tokenMockXecx.tokenId, {
+            tx: tokenMockXecx.tx,
+            tokenInfo: tokenMockXecx.tokenInfo,
+        });
+
+        const testMockChronik = await prepareContext(
+            localforage,
+            [walletWithXecx],
+            tokenMocks,
+        );
+
+        render(
+            <HeaderTestWrapper
+                chronik={testMockChronik}
+                agora={mockAgora}
+                ecc={mockEcc}
+                route="/home"
+            />,
+        );
+
+        // 200,000 XECX at 4.0114% APY ≈ 668.57 XEC / month
+        expect(
+            await screen.findByTitle('Estimated staking earnings'),
+        ).toHaveTextContent('≈669 XEC/mo');
+        // Not the idle-XEC nudge
+        expect(
+            screen.queryByTitle('Estimated earnings if staked'),
+        ).not.toBeInTheDocument();
     });
 
     it('taps eCash card to expand liquid XEC / XECX breakdown', async () => {
@@ -713,5 +792,59 @@ describe('<Header />', () => {
         expect(screen.queryByTitle('Balance XEC Fiat')).not.toBeInTheDocument();
         expect(screen.queryByTitle('Balance USD Fiat')).not.toBeInTheDocument();
         expect(screen.getByTitle('Staked')).toHaveTextContent('0% staked');
+    });
+});
+
+describe('getStakingEarnings', () => {
+    it('estimates what staked XECX earns per month', () => {
+        expect(getStakingEarnings(0, 1_000_000, 4, 'en-US')).toStrictEqual({
+            kind: 'staked',
+            label: '≈3.3k XEC/mo',
+        });
+    });
+    it('shows no estimate below the 100k XECX daily reward minimum', () => {
+        expect(getStakingEarnings(5_000_000, 99_999.99, 4, 'en-US')).toBe(
+            undefined,
+        );
+    });
+    it('estimates what idle XEC would earn for non-stakers', () => {
+        expect(getStakingEarnings(10_000_000, 0, 4, 'en-US')).toStrictEqual({
+            kind: 'potential',
+            label: '≈33k XEC/mo',
+        });
+    });
+    it('needs the daily minimum plus the fee reserve before nudging', () => {
+        expect(getStakingEarnings(100_000, 0, 4, 'en-US')).toBe(undefined);
+        expect(getStakingEarnings(100_050, 0, 4, 'en-US')).toStrictEqual({
+            kind: 'potential',
+            label: '≈334 XEC/mo',
+        });
+    });
+    it('shows nothing without an APY', () => {
+        expect(getStakingEarnings(0, 1_000_000, null, 'en-US')).toBe(undefined);
+    });
+    it('uses the locale decimal separator with a k suffix', () => {
+        expect(getStakingEarnings(0, 1_000_000, 4, 'fr-FR')).toStrictEqual({
+            kind: 'staked',
+            label: '≈3,3k XEC/mo',
+        });
+    });
+});
+
+describe('formatCompactXec', () => {
+    it.each([
+        [334, 'en-US', '334'],
+        [999.4, 'en-US', '999'],
+        [999.5, 'en-US', '1k'],
+        [3_300, 'en-US', '3.3k'],
+        [33_000, 'en-US', '33k'],
+        [999_499, 'en-US', '999k'],
+        [999_500, 'en-US', '1M'],
+        [3_300_000, 'en-US', '3.3M'],
+        [3_300, 'fr-FR', '3,3k'],
+        [3_300, 'de-DE', '3,3k'],
+        [3_300_000, 'de-DE', '3,3M'],
+    ])('formats %p in %s as %s', (xec, locale, expected) => {
+        expect(formatCompactXec(xec, locale)).toBe(expected);
     });
 });

@@ -17,6 +17,12 @@ import { sortWalletsForDisplay } from 'wallet';
 import { useCountRoll } from 'hooks/useCountRoll';
 import { getCurrentReceiveAddress } from 'wallet/hd';
 import { platformInfo } from 'platform';
+import { trackEvent } from 'components/Common/GoogleAnalytics';
+import {
+    estimateMonthlyRewardXec,
+    STAKE_MAX_FEE_RESERVE_SATS,
+    XECX_DAILY_REWARD_MIN_ATOMS,
+} from 'components/Stake/stakeQuote';
 import {
     HeaderCtn,
     WalletDropdown,
@@ -35,6 +41,7 @@ import {
     StakedPercent,
     StakedLink,
     HeaderApy,
+    HeaderEarnings,
     BalanceToggleArea,
     BalanceBreakdown,
     BreakdownAmount,
@@ -44,6 +51,80 @@ import {
 
 /** App-wide react-tooltip id (see App.tsx). */
 const CASHTAB_TOOLTIP_ID = 'cashtab-tooltip';
+
+/** Links inside the eCash card navigate; they must not toggle the card. */
+const stopCardToggle = {
+    onClick: (e: React.MouseEvent) => e.stopPropagation(),
+    onKeyDown: (e: React.KeyboardEvent) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+            e.stopPropagation();
+        }
+    },
+};
+
+/**
+ * Estimated staking earnings for the eCash card's "% staked" line.
+ * - staked: what the wallet's XECX earns per month
+ * - potential: what staking its idle XEC would earn (shown to non-stakers)
+ */
+type StakingEarnings = { kind: 'staked' | 'potential'; label: string };
+
+/**
+ * Below XECX_DAILY_REWARD_MIN_ATOMS a stake may not earn every day, so we
+ * show no estimate. Non-stakers need enough XEC to reach it and pay the fee.
+ */
+export const getStakingEarnings = (
+    balanceXec: number,
+    balanceXecx: number,
+    xecxApy: number | null,
+    userLocale: string,
+): StakingEarnings | undefined => {
+    if (typeof xecxApy !== 'number') {
+        return undefined;
+    }
+    // 1 XECX = 100 atoms, the same scale as sats
+    const minAtoms = Number(XECX_DAILY_REWARD_MIN_ATOMS);
+    let kind: StakingEarnings['kind'];
+    let stakeXec: number;
+    if (balanceXecx > 0) {
+        if (Math.round(balanceXecx * 100) < minAtoms) {
+            return undefined;
+        }
+        kind = 'staked';
+        stakeXec = balanceXecx;
+    } else {
+        const minSats = minAtoms + Number(STAKE_MAX_FEE_RESERVE_SATS);
+        if (Math.round(balanceXec * 100) < minSats) {
+            return undefined;
+        }
+        kind = 'potential';
+        stakeXec = balanceXec;
+    }
+    const monthlyXec = estimateMonthlyRewardXec(stakeXec, xecxApy);
+    if (monthlyXec <= 0) {
+        return undefined;
+    }
+    return {
+        kind,
+        label: `≈${formatCompactXec(monthlyXec, userLocale)} ${appConfig.ticker}/mo`,
+    };
+};
+
+/**
+ * Short amount for the narrow card: 669, 1.2k, 33k, 3.3M.
+ * Intl's compact notation differs by locale ("3,3 k" in French, "3300" in
+ * German), so only the number is localized and we add the k/M ourselves.
+ */
+export const formatCompactXec = (xec: number, userLocale: string): string => {
+    // Thresholds round up, so 999,600 shows as 1M and not 1,000k
+    const [divisor, suffix] =
+        xec >= 999_500 ? [1e6, 'M'] : xec >= 999.5 ? [1e3, 'k'] : [1, ''];
+    const scaled = xec / divisor;
+    const amount = scaled.toLocaleString(userLocale, {
+        maximumFractionDigits: suffix !== '' && scaled < 10 ? 1 : 0,
+    });
+    return `${amount}${suffix}`;
+};
 
 interface HeaderProps {
     path: string;
@@ -130,6 +211,8 @@ type EcashBalanceCardProps = {
     stakedHref: string;
     /** Optional XECX APY (hidden on narrow screens). */
     apyLabel?: string;
+    /** Optional monthly staking estimate, after the APY. */
+    earnings?: StakingEarnings;
     /** Stacked XEC/XECX HTML for web/extension hover tooltip. */
     breakdownTooltipHtml: string;
     /** Hover tooltip only on web/extension (Android uses tap-to-expand). */
@@ -155,6 +238,7 @@ const EcashBalanceCard = ({
     stakedPercentLabel,
     stakedHref,
     apyLabel,
+    earnings,
     breakdownTooltipHtml,
     enableHoverTooltip,
     showBreakdown,
@@ -215,25 +299,34 @@ const EcashBalanceCard = ({
                             title="Staked"
                         >
                             {stakedPercentLabel}{' '}
-                            <StakedLink
-                                to={stakedHref}
-                                onClick={(e: React.MouseEvent) => {
-                                    // Navigate to XECX; do not toggle breakdown.
-                                    e.stopPropagation();
-                                }}
-                                onKeyDown={(e: React.KeyboardEvent) => {
-                                    // Let the link handle Enter/Space; don't toggle the card.
-                                    if (e.key === 'Enter' || e.key === ' ') {
-                                        e.stopPropagation();
-                                    }
-                                }}
-                            >
+                            <StakedLink to={stakedHref} {...stopCardToggle}>
                                 staked
                             </StakedLink>
                             {typeof apyLabel === 'string' && (
                                 <HeaderApy title="XECX APY">
                                     {apyLabel}
                                 </HeaderApy>
+                            )}
+                            {earnings?.kind === 'staked' && (
+                                <HeaderEarnings title="Estimated staking earnings">
+                                    {earnings.label}
+                                </HeaderEarnings>
+                            )}
+                            {earnings?.kind === 'potential' && (
+                                <HeaderEarnings title="Estimated earnings if staked">
+                                    <StakedLink
+                                        to={stakedHref}
+                                        onClick={(e: React.MouseEvent) => {
+                                            stopCardToggle.onClick(e);
+                                            trackEvent('stake_nudge_click', {
+                                                nudge: 'header_idle',
+                                            });
+                                        }}
+                                        onKeyDown={stopCardToggle.onKeyDown}
+                                    >
+                                        earn {earnings.label}
+                                    </StakedLink>
+                                </HeaderEarnings>
                             )}
                         </StakedPercent>
                     </>
@@ -364,6 +457,12 @@ const BalanceCards: React.FC<BalanceCardsProps> = ({
                           })}% APY`
                         : undefined
                 }
+                earnings={getStakingEarnings(
+                    balanceXec,
+                    balanceXecx,
+                    xecxApy,
+                    userLocale,
+                )}
                 breakdownTooltipHtml={breakdownTooltipHtml}
                 enableHoverTooltip={enableHoverTooltip}
                 showBreakdown={showBreakdown}
