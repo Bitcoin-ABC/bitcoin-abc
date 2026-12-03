@@ -526,13 +526,16 @@ BOOST_AUTO_TEST_CASE(GetModifiedFeeRateTest) {
     BOOST_CHECK_EQUAL(2000 * SATOSHI,
                       entryFeeModified->GetModifiedFeeRate().GetFee(1000));
 
-    // Excessive sigop count "modifies" size
+    // Excessive sigcheck count "modifies" virtual size only
     CTxMemPoolEntryRef entrySizeModified =
         entry.Fee(1000 * SATOSHI)
             .SigChecks(2000 / DEFAULT_BYTES_PER_SIGCHECK)
             .FromTx(tx);
     BOOST_CHECK_EQUAL(500 * SATOSHI,
                       entrySizeModified->GetModifiedFeeRate().GetFee(1000));
+    BOOST_CHECK_EQUAL(
+        1000 * SATOSHI,
+        entrySizeModified->GetModifiedFeeRateBySize().GetFee(1000));
 }
 
 BOOST_AUTO_TEST_CASE(CompareTxMemPoolEntryByModifiedFeeRateTest) {

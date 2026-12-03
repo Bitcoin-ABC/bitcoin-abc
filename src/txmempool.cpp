@@ -586,7 +586,7 @@ bool CTxMemPool::setAvalancheFinalized(const CTxMemPoolEntryRef &tx,
         }
 
         if (m_finalizedTxsFitter.isBelowBlockMinFeeRate(
-                entry->GetModifiedFeeRate())) {
+                entry->GetModifiedFeeRateBySize())) {
             LogDebug(BCLog::AVALANCHE,
                      "Delay storing finalized tx %s due to fee rate below the "
                      "block mininmum%s (see -blockmintxfee)\n",
@@ -677,7 +677,7 @@ bool CTxMemPool::isWorthPolling(const CTransactionRef &tx) const {
         // The tx is in the mempool, check it would fit the next block or if
         // it's already full of finalized txs.
         return !m_finalizedTxsFitter.isBelowBlockMinFeeRate(
-                   entry->GetModifiedFeeRate()) &&
+                   entry->GetModifiedFeeRateBySize()) &&
                m_finalizedTxsFitter.testTxFits(entry->GetTxSize(),
                                                entry->GetSigChecks());
     }

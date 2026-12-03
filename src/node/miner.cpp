@@ -257,10 +257,9 @@ void BlockAssembler::AddToBlock(const CTxMemPoolEntryRef &entry) {
                       entry->GetFee());
 
     if (fPrintPriority) {
-        LogPrintf(
-            "fee rate %s txid %s\n",
-            CFeeRate(entry->GetModifiedFee(), entry->GetTxSize()).ToString(),
-            entry->GetTx().GetId().ToString());
+        LogPrintf("fee rate %s txid %s\n",
+                  entry->GetModifiedFeeRateBySize().ToString(),
+                  entry->GetTx().GetId().ToString());
     }
 }
 
@@ -329,10 +328,11 @@ void BlockAssembler::addTxs(const CTxMemPool &mempool) {
         bool isFromBacklog = false;
         const CTxMemPoolEntryRef &entry = nextEntry(isFromBacklog);
 
-        if (blockFitter.isBelowBlockMinFeeRate(entry->GetModifiedFeeRate())) {
-            // Since the txs are sorted by fee, bail early if there is none that
-            // can be included in the block anymore.
-            break;
+        // Min fee floor uses serialized size (same as min relay). Ranking uses
+        // virtual size, so do not bail early — a later tx may still qualify.
+        if (blockFitter.isBelowBlockMinFeeRate(
+                entry->GetModifiedFeeRateBySize())) {
+            continue;
         }
 
         // Check whether all of this tx's parents are already in the block. If

@@ -139,6 +139,9 @@ public:
     CFeeRate GetModifiedFeeRate() const {
         return CFeeRate(GetModifiedFee(), GetTxVirtualSize());
     }
+    CFeeRate GetModifiedFeeRateBySize() const {
+        return CFeeRate(GetModifiedFee(), GetTxSize());
+    }
     size_t DynamicMemoryUsage() const { return nUsageSize; }
     const LockPoints &GetLockPoints() const { return lockPoints; }
 
