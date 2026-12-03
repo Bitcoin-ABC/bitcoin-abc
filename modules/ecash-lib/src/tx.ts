@@ -13,7 +13,7 @@ import { Script } from './script.js';
 import { sha256d } from './hash.js';
 import { flagSignature } from './signatories.js';
 import { ALL_BIP143, SigHashType } from './sigHashType.js';
-import { UnsignedTx } from './unsignedTx.js';
+import { UnsignedTx, UnsignedTxInput } from './unsignedTx.js';
 
 /**
  * Default value for nSequence of inputs if left undefined; this opts out of
@@ -327,8 +327,19 @@ export class Tx {
             const sortedIndices = [...indices].sort((a, b) => a - b);
             for (let i = 0; i < parsed.signatures.length; i++) {
                 const sig = parsed.signatures[i];
-                if (sig !== undefined && i < sortedIndices.length) {
-                    sigsByPubkey[sortedIndices[i]!] = sig;
+                const pkIdx = sortedIndices[i];
+                if (
+                    sig !== undefined &&
+                    pkIdx !== undefined &&
+                    isValidMultisigSig(
+                        ecc,
+                        inputAt,
+                        sig,
+                        parsed.pubkeys[pkIdx]!,
+                        true,
+                    )
+                ) {
+                    sigsByPubkey[pkIdx] = sig;
                 }
             }
         } else {
@@ -463,7 +474,7 @@ export class Tx {
 
     /**
      * Whether every **multisig** input (identified from `signData`) has enough
-     * signatures in its scriptSig. Non-multisig inputs are ignored.
+     * valid signatures in its scriptSig. Non-multisig inputs are ignored.
      *
      * If the transaction has **no** multisig inputs, this returns `true` (there
      * is nothing multisig-specific left to satisfy). That can look surprising on
@@ -474,6 +485,8 @@ export class Tx {
      * inputs are finalized elsewhere).
      */
     public isFullySignedMultisig(): boolean {
+        const ecc = new Ecc();
+        const unsignedTx = UnsignedTx.fromTx(this);
         for (let i = 0; i < this.inputs.length; i++) {
             const input = this.inputs[i];
             const multisigScript =
@@ -493,17 +506,94 @@ export class Tx {
                     input.signData?.redeemScript === undefined
                         ? input.script.parseBareMultisigSpend(multisigScript)
                         : input.script.parseP2shMultisigSpend();
-                const sigCount = parsed.signatures.filter(
-                    s => s !== undefined,
-                ).length;
-                if (sigCount < parsed.numSignatures) {
+                // Use the keys from signData, not from the scriptSig, which
+                // comes from the cosigner
+                const { numSignatures, numPubkeys, pubkeys } =
+                    multisigScript.parseMultisigRedeemScript();
+                if (parsed.signatures.length !== numSignatures) {
                     return false;
+                }
+                // Rebuild the scriptSig from the parsed parts and require the
+                // same bytes. multisigSpend only accepts checkbits naming
+                // exactly m keys of the script, so this rejects extra, missing
+                // or out-of-range checkbits (the parser drops bits past the
+                // last key). It also rejects a P2SH redeem script that is not
+                // the one in signData.
+                const rebuilt = Script.multisigSpend({
+                    signatures: parsed.signatures,
+                    redeemScript: input.signData?.redeemScript,
+                    pubkeyIndices: parsed.pubkeyIndices,
+                    numPubkeys,
+                });
+                if (rebuilt.toHex() !== input.script.toHex()) {
+                    return false;
+                }
+                const signerPks = pubkeys.filter(
+                    (_, pkIdx) => parsed.pubkeyIndices?.has(pkIdx) ?? true,
+                );
+                // Signatures are in pubkey order. A Schnorr signature must be
+                // for the next key in the checkbits. An ECDSA signature may
+                // skip keys, as in OP_CHECKMULTISIG.
+                let nextPk = 0;
+                for (const sig of parsed.signatures) {
+                    if (sig === undefined) {
+                        return false;
+                    }
+                    for (;;) {
+                        const pk = signerPks[nextPk++];
+                        if (pk === undefined) {
+                            return false;
+                        }
+                        if (
+                            isValidMultisigSig(
+                                ecc,
+                                unsignedTx.inputAt(i),
+                                sig,
+                                pk,
+                                parsed.isSchnorr,
+                            )
+                        ) {
+                            break;
+                        }
+                        if (parsed.isSchnorr) {
+                            return false;
+                        }
+                    }
                 }
             } catch {
                 return false;
             }
         }
         return true;
+    }
+}
+
+/**
+ * Whether `sig` (including its sighash byte) is a valid signature by `pk` for
+ * the input, using the sighash type the signature itself specifies.
+ */
+function isValidMultisigSig(
+    ecc: Ecc,
+    input: UnsignedTxInput,
+    sig: Uint8Array,
+    pk: Uint8Array,
+    isSchnorr: boolean,
+): boolean {
+    const sigHashType = SigHashType.fromInt(sig[sig.length - 1]!);
+    if (sigHashType === undefined) {
+        return false;
+    }
+    try {
+        const sighash = sha256d(input.sigHashPreimage(sigHashType).bytes);
+        const rawSig = sig.slice(0, -1);
+        if (isSchnorr) {
+            ecc.schnorrVerify(rawSig, sighash, pk);
+        } else {
+            ecc.ecdsaVerify(rawSig, sighash, pk);
+        }
+        return true;
+    } catch {
+        return false;
     }
 }
 

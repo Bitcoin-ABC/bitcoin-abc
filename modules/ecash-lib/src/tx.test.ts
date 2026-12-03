@@ -4,9 +4,17 @@
 
 import { expect } from 'chai';
 
+import { Ecc } from './ecc.js';
+import { sha256d } from './hash.js';
+import './initWasm.js';
 import { fromHex, toHex } from './io/hex.js';
+import { pushBytesOp } from './op.js';
+import { Psbt } from './psbt.js';
 import { Script } from './script.js';
+import { flagSignature } from './signatories.js';
+import { ALL_BIP143, NONE_BIP143, SigHashType } from './sigHashType.js';
 import { Tx } from './tx.js';
+import { UnsignedTx } from './unsignedTx.js';
 // fromHex already imported as fromHex above, so use it directly
 
 function txidToBytes(txid: string | Uint8Array | undefined): Uint8Array {
@@ -350,9 +358,9 @@ describe('Tx', () => {
             },
         };
 
-        const pk1 = fromHex('02'.repeat(33));
-        const pk2 = fromHex('03'.repeat(33));
-        const pk3 = fromHex('04'.repeat(33));
+        const ecc = new Ecc();
+        const sks = ['11', '22', '33'].map(b => fromHex(b.repeat(32)));
+        const [pk1, pk2, pk3] = sks.map(sk => ecc.derivePubkey(sk));
         const redeemScript = Script.multisig(2, [pk1, pk2, pk3]);
         const partialMultisigInput = {
             prevOut: {
@@ -368,23 +376,6 @@ describe('Tx', () => {
                 redeemScript,
             },
         };
-        const fullySignedMultisigInput = {
-            prevOut: {
-                txid: new Uint8Array(32),
-                outIdx: 1,
-            },
-            script: Script.multisigSpend({
-                signatures: [
-                    fromHex('30'.repeat(71)),
-                    fromHex('31'.repeat(71)),
-                ],
-                redeemScript,
-            }),
-            signData: {
-                sats: 90000n,
-                redeemScript,
-            },
-        };
 
         const partiallySignedTx = new Tx({
             inputs: [nonMultisigInput, partialMultisigInput],
@@ -392,6 +383,20 @@ describe('Tx', () => {
         });
         expect(partiallySignedTx.isFullySignedMultisig()).to.equal(false);
 
+        const sighash = sha256d(
+            UnsignedTx.fromTx(partiallySignedTx)
+                .inputAt(1)
+                .sigHashPreimage(ALL_BIP143).bytes,
+        );
+        const fullySignedMultisigInput = {
+            ...partialMultisigInput,
+            script: Script.multisigSpend({
+                signatures: [sks[0], sks[1]].map(sk =>
+                    flagSignature(ecc.ecdsaSign(sk, sighash), ALL_BIP143),
+                ),
+                redeemScript,
+            }),
+        };
         const fullySignedTx = new Tx({
             inputs: [nonMultisigInput, fullySignedMultisigInput],
             outputs: [],
@@ -422,5 +427,166 @@ describe('Tx', () => {
         });
 
         expect(tx.isFullySignedMultisig()).to.equal(true);
+    });
+
+    describe('multisig signatures that do not verify', () => {
+        const ecc = new Ecc();
+        const sks = ['11', '22', '33'].map(b => fromHex(b.repeat(32)));
+        const pks = sks.map(sk => ecc.derivePubkey(sk));
+        const redeemScript = Script.multisig(2, pks);
+        const signData = { sats: 90000n, redeemScript };
+
+        /** 2-of-3 spend with the given scriptSig */
+        const spend = (script: Script) =>
+            new Tx({
+                inputs: [
+                    {
+                        prevOut: { txid: new Uint8Array(32), outIdx: 0 },
+                        script,
+                        signData,
+                    },
+                ],
+                outputs: [
+                    {
+                        sats: 50000n,
+                        script: Script.p2pkh(fromHex('02'.repeat(20))),
+                    },
+                ],
+            });
+        const sighash = (sigHashType: SigHashType) =>
+            sha256d(
+                UnsignedTx.fromTx(spend(new Script()))
+                    .inputAt(0)
+                    .sigHashPreimage(sigHashType).bytes,
+            );
+        const schnorr = (sk: Uint8Array, sigHashType = ALL_BIP143) =>
+            flagSignature(
+                ecc.schnorrSign(sk, sighash(sigHashType)),
+                sigHashType,
+            );
+        const schnorrSpend = (signatures: Uint8Array[], signers: number[]) =>
+            spend(
+                Script.multisigSpend({
+                    signatures,
+                    redeemScript,
+                    pubkeyIndices: new Set(signers),
+                }),
+            );
+
+        const badSigs: [string, Uint8Array][] = [
+            [
+                'garbage',
+                flagSignature(new Uint8Array(64).fill(0xab), ALL_BIP143),
+            ],
+            [
+                'a signature from a key not in the script',
+                schnorr(fromHex('44'.repeat(32))),
+            ],
+        ];
+        for (const [name, badSig] of badSigs) {
+            it(`Schnorr: ${name} is not counted or kept on merge`, () => {
+                const tx = schnorrSpend([badSig, schnorr(sks[1])], [0, 1]);
+                expect(tx.isFullySignedMultisig()).to.equal(false);
+                expect(
+                    Psbt.fromTx(tx, [signData], ecc).isFullySignedMultisig(),
+                ).to.equal(false);
+
+                // The third key's signature takes the place of the bad one
+                const merged = tx.addMultisigSignatureFromKey({
+                    inputIdx: 0,
+                    sk: sks[2],
+                    signData,
+                });
+                expect(merged.inputs[0].script).to.deep.equal(
+                    schnorrSpend([schnorr(sks[1]), schnorr(sks[2])], [1, 2])
+                        .inputs[0].script,
+                );
+            });
+        }
+
+        it('PSBT partial signatures are not counted', () => {
+            for (const sigLen of [65, 71]) {
+                const fakeSig = new Uint8Array(sigLen).fill(0xab);
+                fakeSig[sigLen - 1] = ALL_BIP143.toInt();
+                const psbt = new Psbt({
+                    unsignedTx: spend(new Script()),
+                    signDataPerInput: [signData],
+                    inputPartialSigs: [
+                        new Map([
+                            [toHex(pks[0]), fakeSig],
+                            [toHex(pks[1]), fakeSig],
+                        ]),
+                    ],
+                });
+                expect(psbt.isFullySignedMultisig()).to.equal(false);
+            }
+        });
+
+        it('one ECDSA signature does not count twice', () => {
+            const sig = flagSignature(
+                ecc.ecdsaSign(sks[0], sighash(ALL_BIP143)),
+                ALL_BIP143,
+            );
+            const tx = spend(
+                Script.multisigSpend({ signatures: [sig, sig], redeemScript }),
+            );
+            expect(tx.isFullySignedMultisig()).to.equal(false);
+        });
+
+        it('Schnorr checkbits must name exactly the signing keys', () => {
+            const sigs = [schnorr(sks[0]), schnorr(sks[1])];
+            const withCheckbits = (checkbits: number) =>
+                spend(
+                    Script.fromOps([
+                        pushBytesOp(new Uint8Array([checkbits])),
+                        ...sigs.map(pushBytesOp),
+                        pushBytesOp(redeemScript.bytecode),
+                    ]),
+                );
+            // Keys 0 and 1
+            expect(withCheckbits(0b011).isFullySignedMultisig()).to.equal(true);
+            // Key 0 only: missing a signature
+            expect(withCheckbits(0b001).isFullySignedMultisig()).to.equal(
+                false,
+            );
+            // Keys 0, 1 and 2: three keys for two signatures
+            expect(withCheckbits(0b111).isFullySignedMultisig()).to.equal(
+                false,
+            );
+            // Keys 0, 1 and a key past the end of the script
+            expect(withCheckbits(0b1011).isFullySignedMultisig()).to.equal(
+                false,
+            );
+            // Keys 0 and 2: the second signature is for key 1
+            expect(withCheckbits(0b101).isFullySignedMultisig()).to.equal(
+                false,
+            );
+        });
+
+        it('P2SH spend must use the redeem script from signData', () => {
+            const otherScript = Script.multisig(2, [pks[0], pks[1]]);
+            const tx = spend(
+                Script.multisigSpend({
+                    signatures: [schnorr(sks[0]), schnorr(sks[1])],
+                    redeemScript: otherScript,
+                    pubkeyIndices: new Set([0, 1]),
+                }),
+            );
+            expect(tx.isFullySignedMultisig()).to.equal(false);
+        });
+
+        it('valid signatures with different sighash types are kept', () => {
+            const none = schnorr(sks[0], NONE_BIP143);
+            const tx = schnorrSpend([none, badSigs[0][1]], [0, 1]);
+            const merged = tx.addMultisigSignatureFromKey({
+                inputIdx: 0,
+                sk: sks[1],
+                signData,
+            });
+            expect(merged.inputs[0].script).to.deep.equal(
+                schnorrSpend([none, schnorr(sks[1])], [0, 1]).inputs[0].script,
+            );
+            expect(merged.isFullySignedMultisig()).to.equal(true);
+        });
     });
 });
