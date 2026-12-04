@@ -67,7 +67,14 @@ class Synchronizer(ThreadJob):
         """Mapping of tx_hash -> tx_height"""
         self.requested_tx_by_sh: defaultdict[str, set[str]] = defaultdict(set)
         """Mapping of scripthash -> set of requested tx_hashes"""
-        self.requested_histories = {}
+        self.announced_statuses: dict[str, str | None] = {}
+        """Mapping of scripthash -> latest status announced by the server. None is
+        the status of an empty history."""
+        self.requested_histories: dict[str, list[str | None]] = {}
+        """Mapping of scripthash -> statuses announced by the server since the
+        history was requested, in order. The first one is the latest status when the
+        request was sent. There is at most one history request in flight per
+        scripthash."""
         self.requested_hashes = set()
         self.change_sh_ctr = Monotonic(locking=True)
         self.change_scripthashes: defaultdict[str, int] = defaultdict(
@@ -169,6 +176,7 @@ class Synchronizer(ThreadJob):
             if scripthash not in active:
                 continue
             unsubs.append(scripthash)
+            self.announced_statuses.pop(scripthash, None)
             self.change_scripthashes_that_are_retired.add(scripthash)
             self.change_subs_expiry_candidates.discard(scripthash)
             self.change_subs.discard(scripthash)
@@ -248,8 +256,11 @@ class Synchronizer(ThreadJob):
             return
         # O(1) lookup into a dict
         hlen = len(self.wallet.get_address_history(addr))
-        # Only "expire" old change address with precisely 1 input tx and 1 spending tx
-        if hlen == 2:
+        # Only "expire" old change address with precisely 1 input tx and 1 spending tx,
+        # and only if the stored history matches the latest status announced by the
+        # server. Otherwise the stored history may be missing a new tx, e.g. after a
+        # failed history request, and retiring the address would miss it for good.
+        if hlen == 2 and self._is_history_up_to_date(sh, addr):
             # Potentially fast lookup since addr_balance gets cached
             bal = self.wallet.get_addr_balance(addr)
         else:
@@ -275,13 +286,15 @@ class Synchronizer(ThreadJob):
         addr = self.h2addr.get(scripthash, None)
         if not addr:
             return  # Bad server response?
-        history = self.wallet.get_address_history(addr)
-        if self.get_status(history) != result:
-            if self.requested_histories.get(scripthash) is None:
-                self.requested_histories[scripthash] = result
-                self.network.request_scripthash_history(
-                    scripthash, self._on_address_history
-                )
+        self.announced_statuses[scripthash] = result
+        if scripthash in self.requested_histories:
+            # A history request is in flight, and its response might reflect the
+            # state prior to this status update. Don't send a concurrent request:
+            # the history is requested again when the response arrives if it
+            # doesn't match the latest status.
+            self.requested_histories[scripthash].append(result)
+        elif not self._is_history_up_to_date(scripthash, addr):
+            self._request_history(scripthash)
         # remove addr from list only after it is added to requested_histories
         self.requested_hashes.discard(scripthash)  # Notifications won't be in
         # See if now the change address needs to be recategorized
@@ -291,15 +304,36 @@ class Synchronizer(ThreadJob):
         if self.cleaned_up:
             return
         params, result, error = self._parse_response(response)
-        if error:
+        if not params:
             return
         scripthash = params[0]
         addr = self.h2addr.get(scripthash, None)
         if not addr or scripthash not in self.requested_histories:
             return  # Bad server response?
+        # Remove the request, even if it failed. This allows up_to_date to be True,
+        # and the next status notification to trigger a new request.
+        announced_statuses = self.requested_histories.pop(scripthash)
+        if not error:
+            self._receive_history(scripthash, addr, result, announced_statuses)
+        # The history changed again while the request was in flight, and the
+        # wallet's history doesn't reflect the latest status (the response
+        # reflects an older status, or was rejected). Request it again.
+        if len(announced_statuses) > 1 and not self._is_history_up_to_date(
+            scripthash, addr
+        ):
+            self._request_history(scripthash)
+        # Check that this scripthash is a candidate for purge
+        self._check_change_scripthash(scripthash)
+
+    def _receive_history(
+        self,
+        scripthash: str,
+        addr: Address,
+        result: list[dict],
+        announced_statuses: list[str | None],
+    ):
+        """Store the history received from the server if it is valid"""
         self.print_error("receiving history {} {}".format(addr, len(result)))
-        # Remove request; this allows up_to_date to be True
-        server_status = self.requested_histories.pop(scripthash)
         hashes = {item["tx_hash"] for item in result}
         hist = [(item["tx_hash"], item["height"]) for item in result]
         # tx_fees
@@ -310,16 +344,28 @@ class Synchronizer(ThreadJob):
             self.print_error(
                 "error: server history has non-unique txids: {}".format(addr)
             )
-        # Check that the status corresponds to what was announced
-        elif self.get_status(hist) != server_status:
+        # Check that the status corresponds to what was announced, either when
+        # requesting the history or while the request was in flight. The response
+        # may reflect any of these states, depending on when the server built it.
+        elif self.get_status(hist) not in announced_statuses:
             self.print_error("error: status mismatch: {}".format(addr))
         else:
             # Store received history
             self.wallet.receive_history_callback(addr, hist, tx_fees)
             # Request transactions we don't have
             self._request_missing_txs(hist, scripthash)
-        # Check that this scripthash is a candidate for purge
-        self._check_change_scripthash(scripthash)
+
+    def _is_history_up_to_date(self, scripthash: str, addr: Address) -> bool:
+        """Return True if the wallet's history for this address matches the latest
+        status announced by the server"""
+        return (
+            self.get_status(self.wallet.get_address_history(addr))
+            == self.announced_statuses[scripthash]
+        )
+
+    def _request_history(self, scripthash: str):
+        self.requested_histories[scripthash] = [self.announced_statuses[scripthash]]
+        self.network.request_scripthash_history(scripthash, self._on_address_history)
 
     def _tx_response(self, response, scripthash: str | None):
         if self.cleaned_up:
