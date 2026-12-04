@@ -6,7 +6,10 @@ use bitcoinsuite_chronik_client::ScriptType;
 use bitcoinsuite_core::{
     address::{AddressType, CashAddress},
     hash::{Hashed, ShaRmd160},
-    script::{Op, Script},
+    script::{
+        opcode::{Opcode, OP_CHECKMULTISIG},
+        Op, Script,
+    },
 };
 
 use crate::chain::Chain;
@@ -18,11 +21,62 @@ pub fn to_be_hex(slice: &[u8]) -> String {
 }
 
 #[derive(Clone, Debug)]
+pub struct MultisigDestination {
+    pub required: u8,
+    pub total: u8,
+}
+
+#[derive(Clone, Debug)]
 pub enum Destination {
     Nulldata(Vec<Op>),
     Address(CashAddress),
     P2PK(Vec<u8>),
+    Multisig(MultisigDestination),
     Unknown(Vec<u8>),
+}
+
+/// Decode OP_1..=OP_16 to 1..=16.
+fn decode_op_n(op: &Op) -> Option<u8> {
+    match op {
+        Op::Code(Opcode(n)) if (0x51..=0x60).contains(n) => Some(n - 0x50),
+        _ => None,
+    }
+}
+
+/// Parse a standard bare multisig scriptPubKey:
+/// `OP_m <pubkey>*n OP_n OP_CHECKMULTISIG` with minimal pubkey pushes.
+fn parse_bare_multisig(script: &[u8]) -> Option<MultisigDestination> {
+    let ops: Vec<Op> = Script::new(script.to_vec().into())
+        .iter_ops()
+        .collect::<Result<_, _>>()
+        .ok()?;
+    // Need at least OP_m, one pubkey, OP_n, OP_CHECKMULTISIG.
+    if ops.len() < 4 {
+        return None;
+    }
+    match ops.last()? {
+        Op::Code(op) if *op == OP_CHECKMULTISIG => {}
+        _ => return None,
+    }
+    let required = decode_op_n(&ops[0])?;
+    let total = decode_op_n(&ops[ops.len() - 2])?;
+    if required == 0 || total == 0 || required > total {
+        return None;
+    }
+    let pubkey_ops = &ops[1..ops.len() - 2];
+    if pubkey_ops.len() != total as usize {
+        return None;
+    }
+    for op in pubkey_ops {
+        match op {
+            // Require minimal pushes (OP_PUSHBYTES_33 / OP_PUSHBYTES_65).
+            Op::Push(opcode, data)
+                if (data.len() == 33 || data.len() == 65)
+                    && opcode.number() == data.len() as u8 => {}
+            _ => return None,
+        }
+    }
+    Some(MultisigDestination { required, total })
 }
 
 pub fn destination_from_script<'a>(
@@ -56,14 +110,21 @@ pub fn destination_from_script<'a>(
                 ShaRmd160::from_le_slice(hash).unwrap(),
             ))
         }
-        [33, pk @ .., OP_CHECKSIG] => Destination::P2PK(pk.to_vec()),
-        [65, pk @ .., OP_CHECKSIG] => Destination::P2PK(pk.to_vec()),
+        [33, pk @ .., OP_CHECKSIG] if pk.len() == 33 => {
+            Destination::P2PK(pk.to_vec())
+        }
+        [65, pk @ .., OP_CHECKSIG] if pk.len() == 65 => {
+            Destination::P2PK(pk.to_vec())
+        }
         [OP_RETURN, data @ ..] => {
             let ops = Script::new(data.to_vec().into());
             let ops = ops.iter_ops().filter_map(Result::ok).collect();
             Destination::Nulldata(ops)
         }
-        _ => Destination::Unknown(script.to_vec()),
+        _ => match parse_bare_multisig(script) {
+            Some(multisig) => Destination::Multisig(multisig),
+            None => Destination::Unknown(script.to_vec()),
+        },
     }
 }
 
@@ -110,4 +171,92 @@ pub fn cash_addr_to_script_type_payload(
     let script_payload: &[u8; 20] = &addr.hash().clone().into();
 
     (script_type, *script_payload)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{destination_from_script, Destination};
+
+    #[test]
+    fn test_destination_bare_multisig() {
+        // OP_1 <33-byte pubkey> OP_1 OP_CHECKMULTISIG
+        let script = hex::decode(concat!(
+            "51", // OP_1
+            "21", // push 33
+            "03", // compressed prefix
+            "0000000000000000000000000000000000000000000000000000000000000000",
+            "51", // OP_1
+            "ae", // OP_CHECKMULTISIG
+        ))
+        .unwrap();
+        match destination_from_script("ecash", &script) {
+            Destination::Multisig(msig) => {
+                assert_eq!(msig.required, 1);
+                assert_eq!(msig.total, 1);
+            }
+            other => panic!("expected Multisig, got {:?}", other),
+        }
+
+        // OP_2 <pk> <pk> <pk> OP_3 OP_CHECKMULTISIG
+        let pk = hex::decode(concat!(
+            "21",
+            "02",
+            "0000000000000000000000000000000000000000000000000000000000000000",
+        ))
+        .unwrap();
+        assert_eq!(pk.len(), 34);
+        let mut script = vec![0x52]; // OP_2
+        script.extend_from_slice(&pk);
+        script.extend_from_slice(&pk);
+        script.extend_from_slice(&pk);
+        script.push(0x53); // OP_3
+        script.push(0xae); // OP_CHECKMULTISIG
+        match destination_from_script("ecash", &script) {
+            Destination::Multisig(msig) => {
+                assert_eq!(msig.required, 2);
+                assert_eq!(msig.total, 3);
+            }
+            other => panic!("expected Multisig, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn test_destination_bare_multisig_nonminimal_unknown() {
+        // OP_1 OP_PUSHDATA1 0x21 <pubkey> OP_1 OP_CHECKMULTISIG
+        let script = hex::decode(concat!(
+            "51",   // OP_1
+            "4c21", // OP_PUSHDATA1 33
+            "03",
+            "0000000000000000000000000000000000000000000000000000000000000000",
+            "51", // OP_1
+            "ae", // OP_CHECKMULTISIG
+        ))
+        .unwrap();
+        assert!(matches!(
+            destination_from_script("ecash", &script),
+            Destination::Unknown(_)
+        ));
+    }
+
+    #[test]
+    fn test_destination_p2pk_length() {
+        let compressed = hex::decode(concat!(
+            "21",
+            "02",
+            "0000000000000000000000000000000000000000000000000000000000000000",
+            "ac",
+        ))
+        .unwrap();
+        assert!(matches!(
+            destination_from_script("ecash", &compressed),
+            Destination::P2PK(pk) if pk.len() == 33
+        ));
+
+        // Push length claims 33 but payload is short — stay Unknown.
+        let short = hex::decode("2102030405ac").unwrap();
+        assert!(matches!(
+            destination_from_script("ecash", &short),
+            Destination::Unknown(_)
+        ));
+    }
 }

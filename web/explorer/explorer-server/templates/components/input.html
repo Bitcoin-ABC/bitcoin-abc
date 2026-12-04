@@ -36,15 +36,17 @@
                             </div>
                             <div class="input-hex input-hex-address">
                                 <a href="/address/{{ address.as_str() }}">{{ address.as_str() }}</a>
-                                {% when Destination::P2PK with (pubkey) %}
-                                Pubkey: {{ pubkey|hexify_u8_vector }}
-                                {% when Destination::Unknown with (_bytes) %}
-                                Unknown
-                                {% when Destination::Nulldata with (_ops) %}
-                                Unreachable
-                            {% endmatch %}
+                            </div>
                         </div>
-                    </div>
+                        {% when Destination::P2PK with (pubkey) %}
+                        Pubkey: {{ pubkey|hexify_u8_vector }}
+                        {% when Destination::Multisig with (multisig) %}
+                        Multisig {{ multisig.required }}-of-{{ multisig.total }}
+                        {% when Destination::Unknown with (_bytes) %}
+                        Unknown
+                        {% when Destination::Nulldata with (_ops) %}
+                        Unreachable
+                    {% endmatch %}
                     <div class="input-hex">
                         {% match input.token %}
                             {% when Some with (slp_token) %}

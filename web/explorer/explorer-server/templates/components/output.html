@@ -30,6 +30,8 @@
                     OP_RETURN data
                     {% when Destination::P2PK with (pubkey) %}
                     Pubkey: {{ pubkey|hexify_u8_vector }}
+                    {% when Destination::Multisig with (multisig) %}
+                    Multisig {{ multisig.required }}-of-{{ multisig.total }}
                     {% when Destination::Unknown with (_bytes) %}
                     Unknown
                 {% endmatch %}
