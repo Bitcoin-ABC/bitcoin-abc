@@ -306,6 +306,30 @@ impl<'a, G: Group> QueryGroupHistory<'a, G> {
             .collect()
     }
 
+    /// Return the number of confirmed txs and the number of mempool txs in the
+    /// history of the member.
+    ///
+    /// This only reads the tx count of the member from the DB and the size of
+    /// its mempool history, so the cost doesn't depend on the history length.
+    pub fn num_txs(
+        &self,
+        member: GroupMember<G::Member<'_>>,
+    ) -> Result<(usize, usize)> {
+        let db_reader = GroupHistoryReader::<G>::new(self.db)?;
+        let member_ser =
+            match self.member_ser_from_member(&member, &db_reader)? {
+                Some(m) => m,
+                None => return Ok((0, 0)),
+            };
+        let (_, num_db_txs) =
+            db_reader.member_num_pages_and_txs(member_ser.as_ref())?;
+        let num_mempool_txs = self
+            .mempool_history
+            .member_history(member_ser.as_ref())
+            .map_or(0, |txs| txs.len());
+        Ok((num_db_txs, num_mempool_txs))
+    }
+
     /// Return the group history in reverse chronological order, i.e. the latest
     /// one first, including mempool txs.
     ///

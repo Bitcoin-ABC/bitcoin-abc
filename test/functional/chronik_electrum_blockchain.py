@@ -1599,6 +1599,17 @@ class ChronikElectrumBlockchain(BitcoinTestFramework):
             sorted(utxos, key=utxo_sorting_key),
         )
 
+        # Same when all the txs are confirmed, and for the status computed by
+        # the subscription endpoint.
+        self.generate(self.wallet, 1)
+        assert_equal(len(self.node.getrawmempool()), 0)
+        for error in (
+            self.client.blockchain.scripthash.get_history(scripthash).error,
+            self.client.blockchain.scripthash.get_balance(scripthash).error,
+            self.client.blockchain.scripthash.subscribe(scripthash).error,
+        ):
+            assert_equal(error, {"code": 1, "message": msg})
+
         # Remove the history limit for the next tests
         self.restart_node(0)
         self.client = self.node.get_chronik_electrum_client(name="client")

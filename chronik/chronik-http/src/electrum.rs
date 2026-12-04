@@ -23,13 +23,13 @@ use bitcoinsuite_core::{
 };
 use bytes::Bytes;
 use chronik_bridge::ffi;
-use chronik_db::group::GroupMember;
+use chronik_db::{group::GroupMember, groups::ScriptGroup};
 use chronik_indexer::{
     indexer::ChronikIndexer,
     merkle::merkle_root_and_branch,
     query::{
-        QueryBlockError, QueryBlocks, QueryGroupHistoryError,
-        MAX_HISTORY_PAGE_SIZE,
+        QueryBlockError, QueryBlocks, QueryGroupHistory,
+        QueryGroupHistoryError, MAX_HISTORY_PAGE_SIZE,
     },
     subs::BlockMsgType,
     subs_group::TxMsgType,
@@ -1258,12 +1258,11 @@ async fn get_scripthash_txs(
     node: NodeRef,
     max_history: u32,
 ) -> Result<Vec<Tx>, RPCError> {
-    let script_hash_hex = hex::encode(script_hash.to_be_bytes());
-
     let indexer = indexer.read().await;
     let script_history = indexer
         .script_history(&node)
         .map_err(|_| RPCError::InternalError)?;
+    check_history_size(&script_history, script_hash, max_history as usize)?;
 
     let mut page = 0;
     let mut num_pages = 1;
@@ -1279,18 +1278,6 @@ async fn get_scripthash_txs(
                 MAX_HISTORY_PAGE_SIZE,
             )
             .map_err(|_| RPCError::InternalError)?;
-
-        if history.num_txs > max_history {
-            // Note that Fulcrum would return an empty history in this case
-            return Err(RPCError::CustomError(
-                1,
-                format!(
-                    "transaction history for scripthash {script_hash_hex} \
-                     exceeds limit ({0})",
-                    max_history
-                ),
-            ));
-        }
 
         for tx in history.txs.iter() {
             tx_history.push(tx.clone());
@@ -1432,6 +1419,28 @@ fn history_too_large_error(
     )
 }
 
+/// Fail if the full history of the script hash (confirmed and mempool txs) has
+/// more than `max_history` txs.
+///
+/// This only reads the tx counts, so the cost doesn't depend on the history
+/// length. Call it before building a full history or status, so an oversized
+/// history is rejected without reading any of its txs.
+///
+/// Note that Fulcrum would return an empty history in this case.
+fn check_history_size(
+    script_history: &QueryGroupHistory<'_, ScriptGroup>,
+    script_hash: Sha256,
+    max_history: usize,
+) -> Result<(), RPCError> {
+    let (num_confirmed_txs, num_mempool_txs) = script_history
+        .num_txs(GroupMember::MemberHash(script_hash).as_ref())
+        .map_err(|_| RPCError::InternalError)?;
+    if num_confirmed_txs + num_mempool_txs > max_history {
+        return Err(history_too_large_error(script_hash, max_history));
+    }
+    Ok(())
+}
+
 /// An entry of the Electrum history of a script hash
 struct HistoryEntry {
     txid: TxId,
@@ -1458,9 +1467,17 @@ async fn get_scripthash_history(
     to_height: Option<i32>,
     max_history: usize,
 ) -> Result<Vec<HistoryEntry>, RPCError> {
-    let confirmed_txs = indexer
+    let script_history = indexer
         .script_history(node)
-        .map_err(|_| RPCError::InternalError)?
+        .map_err(|_| RPCError::InternalError)?;
+    // The limit applies to the requested range. When it covers the full
+    // history, the tx counts are enough to reject an oversized history.
+    // Smaller ranges are checked while reading them.
+    if from_height == 0 && to_height.is_none() {
+        check_history_size(&script_history, script_hash, max_history)?;
+    }
+
+    let confirmed_txs = script_history
         .confirmed_txids_by_height_range(
             GroupMember::MemberHash(script_hash).as_ref(),
             from_height,
