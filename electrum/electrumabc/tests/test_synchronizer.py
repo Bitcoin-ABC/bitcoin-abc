@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import unittest
 from typing import TYPE_CHECKING, cast
+from unittest import mock
 
 from ..address import Address
 from ..synchronizer import Synchronizer
@@ -51,7 +52,8 @@ class FakeWallet:
 
     def __init__(self):
         self.histories: dict[Address, list[tuple[str, int]]] = {ADDR: []}
-        self.transactions = {}
+        # All the txs are known, so the synchronizer doesn't request them
+        self.transactions = {item["tx_hash"]: None for item in HIST_A + HIST_B + HIST_C}
 
     def diagnostic_name(self):
         return "fake_wallet"
@@ -71,10 +73,31 @@ class FakeWallet:
     def receive_history_callback(self, addr, hist, tx_fees):
         self.histories[addr] = hist
 
+    def synchronize(self):
+        pass
+
+    def is_up_to_date(self):
+        return False
+
+    def set_up_to_date(self, up_to_date):
+        pass
+
+
+class FakeInterface:
+    server = "fake_server"
+
 
 class FakeNetwork:
     def __init__(self):
         self.history_requests = 0
+        self.interface = FakeInterface()
+        self.disconnected_servers: list[str] = []
+
+    def connection_down(self, server):
+        self.disconnected_servers.append(server)
+
+    def trigger_callback(self, event, *args):
+        pass
 
     def subscribe_to_scripthashes(self, scripthashes, callback):
         pass
@@ -87,7 +110,7 @@ class FakeNetwork:
         pass
 
 
-class TestSynchronizerStatusRace(unittest.TestCase):
+class SynchronizerTestCase(unittest.TestCase):
     def setUp(self):
         self.wallet = FakeWallet()
         self.network = FakeNetwork()
@@ -110,6 +133,10 @@ class TestSynchronizerStatusRace(unittest.TestCase):
 
     def stored_status(self) -> str | None:
         return Synchronizer.get_status(self.wallet.get_address_history(ADDR))
+
+
+class TestSynchronizerStatusRace(SynchronizerTestCase):
+    """Status updates received while a history request is in flight"""
 
     def test_no_race(self):
         self.notify_status(HIST_A)
@@ -207,6 +234,8 @@ class TestSynchronizerStatusRace(unittest.TestCase):
         self.assertEqual(self.stored_status(), None)
         self.assertEqual(self.network.history_requests, 1)
         self.assertNotIn(SCRIPTHASH, self.synchronizer.requested_histories)
+        self.assertIn(SCRIPTHASH, self.synchronizer.stale_histories)
+        self.assertFalse(self.synchronizer.is_up_to_date())
 
     def test_status_mismatch_with_newer_status(self):
         # A history matching no announced status is not stored, but the history is
@@ -255,6 +284,139 @@ class TestSynchronizerStatusRace(unittest.TestCase):
         self.respond_history(HIST_B)
         self.assertEqual(self.stored_status(), status(HIST_B))
         self.assertEqual(self.network.history_requests, 2)
+
+
+class TestSynchronizerInconsistentHistory(SynchronizerTestCase):
+    """Histories that don't match any status announced by the server"""
+
+    def setUp(self):
+        super().setUp()
+        self.now = 1000.0
+        patcher = mock.patch(
+            "electrumabc.synchronizer.time.monotonic", lambda: self.now
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def tick(self, seconds: float):
+        self.now += seconds
+        self.synchronizer.run()
+
+    def test_retry_after_timeout(self):
+        self.notify_status(HIST_A)
+        self.respond_history(HIST_B)
+        self.assertEqual(self.stored_status(), None)
+        self.assertFalse(self.synchronizer.is_up_to_date())
+        # Nothing happens until the timeout
+        self.tick(Synchronizer.STALE_HISTORY_TIMEOUT - 1)
+        self.assertEqual(self.network.history_requests, 1)
+        # The history is requested again
+        self.tick(1)
+        self.assertEqual(self.network.history_requests, 2)
+        self.assertNotIn(SCRIPTHASH, self.synchronizer.stale_histories)
+        self.respond_history(HIST_A)
+        self.assertEqual(self.stored_status(), status(HIST_A))
+        self.assertTrue(self.synchronizer.is_up_to_date())
+        self.assertNotIn(SCRIPTHASH, self.synchronizer.retried_histories)
+        self.tick(Synchronizer.STALE_HISTORY_TIMEOUT)
+        self.assertEqual(self.network.history_requests, 2)
+        self.assertEqual(self.network.disconnected_servers, [])
+
+    def test_new_status_before_timeout(self):
+        # The server's state changed before it sent the status notification
+        self.notify_status(HIST_A)
+        self.respond_history(HIST_B)
+        self.tick(1)
+        # The notification triggers a new request right away
+        self.notify_status(HIST_B)
+        self.assertEqual(self.network.history_requests, 2)
+        self.assertNotIn(SCRIPTHASH, self.synchronizer.stale_histories)
+        self.respond_history(HIST_B)
+        self.assertEqual(self.stored_status(), status(HIST_B))
+        self.assertTrue(self.synchronizer.is_up_to_date())
+        # No request after the timeout
+        self.tick(Synchronizer.STALE_HISTORY_TIMEOUT)
+        self.assertEqual(self.network.history_requests, 2)
+
+    def test_new_status_back_to_local_before_timeout(self):
+        self.notify_status(HIST_A)
+        self.respond_history(HIST_A)
+        self.notify_status(HIST_B)
+        self.respond_history(HIST_C)
+        self.assertFalse(self.synchronizer.is_up_to_date())
+        # The status reverts to the wallet's history (e.g. the tx was evicted)
+        self.notify_status(HIST_A)
+        self.assertEqual(self.network.history_requests, 2)
+        self.assertTrue(self.synchronizer.is_up_to_date())
+        self.tick(Synchronizer.STALE_HISTORY_TIMEOUT)
+        self.assertEqual(self.network.history_requests, 2)
+
+    def test_disconnect_inconsistent_server(self):
+        self.notify_status(HIST_A)
+        self.respond_history(HIST_B)
+        self.tick(Synchronizer.STALE_HISTORY_TIMEOUT)
+        self.assertEqual(self.network.history_requests, 2)
+        # Still inconsistent: the server is disconnected
+        self.respond_history(HIST_B)
+        self.assertEqual(self.stored_status(), None)
+        self.assertEqual(self.network.disconnected_servers, [])
+        self.tick(0)
+        self.assertEqual(self.network.disconnected_servers, ["fake_server"])
+        self.assertNotIn(SCRIPTHASH, self.synchronizer.stale_histories)
+        self.assertNotIn(SCRIPTHASH, self.synchronizer.retried_histories)
+        # Not up to date until the status is received again
+        self.assertFalse(self.synchronizer.is_up_to_date())
+        self.tick(Synchronizer.STALE_HISTORY_TIMEOUT)
+        self.assertEqual(self.network.history_requests, 2)
+        self.assertEqual(self.network.disconnected_servers, ["fake_server"])
+        # The subscription is sent again to the next server
+        self.notify_status(HIST_B)
+        self.assertEqual(self.network.history_requests, 3)
+        self.respond_history(HIST_B)
+        self.assertEqual(self.stored_status(), status(HIST_B))
+        self.assertTrue(self.synchronizer.is_up_to_date())
+
+    def test_new_status_during_retry(self):
+        self.notify_status(HIST_A)
+        self.respond_history(HIST_B)
+        self.tick(Synchronizer.STALE_HISTORY_TIMEOUT)
+        self.assertEqual(self.network.history_requests, 2)
+        # A new status is announced while the retry is in flight, so the server
+        # gets a new chance
+        self.notify_status(HIST_C)
+        self.respond_history(HIST_B)
+        self.assertEqual(self.network.history_requests, 3)
+        self.respond_history(HIST_B)
+        self.tick(0)
+        self.assertEqual(self.network.disconnected_servers, [])
+        self.assertIn(SCRIPTHASH, self.synchronizer.stale_histories)
+
+    def test_error_retry_after_timeout(self):
+        self.notify_status(HIST_A)
+        self.respond_error()
+        self.assertIn(SCRIPTHASH, self.synchronizer.stale_histories)
+        self.assertFalse(self.synchronizer.is_up_to_date())
+        self.tick(Synchronizer.STALE_HISTORY_TIMEOUT)
+        self.assertEqual(self.network.history_requests, 2)
+        self.respond_history(HIST_A)
+        self.assertEqual(self.stored_status(), status(HIST_A))
+        self.assertTrue(self.synchronizer.is_up_to_date())
+
+    def test_repeated_error_disconnects(self):
+        self.notify_status(HIST_A)
+        self.respond_error()
+        self.tick(Synchronizer.STALE_HISTORY_TIMEOUT)
+        self.assertEqual(self.network.history_requests, 2)
+        self.respond_error()
+        self.tick(0)
+        self.assertEqual(self.network.disconnected_servers, ["fake_server"])
+        self.assertFalse(self.synchronizer.is_up_to_date())
+
+    def test_non_unique_txids(self):
+        self.notify_status(HIST_A + HIST_A)
+        self.respond_history(HIST_A + HIST_A)
+        self.assertEqual(self.stored_status(), None)
+        self.assertIn(SCRIPTHASH, self.synchronizer.stale_histories)
 
 
 class FakeStorage:

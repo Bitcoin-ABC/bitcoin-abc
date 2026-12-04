@@ -26,6 +26,7 @@
 from __future__ import annotations
 
 import hashlib
+import time
 import traceback
 from collections import defaultdict
 from threading import Lock
@@ -53,6 +54,10 @@ class Synchronizer(ThreadJob):
     External interface: __init__() and add() member functions.
     """
 
+    STALE_HISTORY_TIMEOUT = 10
+    """Seconds to wait for a new status notification after receiving a history that
+    doesn't match any announced status, before requesting it again"""
+
     def __init__(self, wallet: AbstractWallet, network):
         self.wallet = wallet
         self.network = network
@@ -75,6 +80,15 @@ class Synchronizer(ThreadJob):
         history was requested, in order. The first one is the latest status when the
         request was sent. There is at most one history request in flight per
         scripthash."""
+        self.stale_histories: dict[str, float] = {}
+        """scripthash -> time of a history response matching no announced status. It
+        is requested again if no new status is announced within STALE_HISTORY_TIMEOUT"""
+        self.retried_histories: set[str] = set()
+        """Scripthashes whose history was requested again after such a response. The
+        server is disconnected if it happens again before a new status is announced"""
+        self._disconnect_server = False
+        """Set when the server sent inconsistent histories. The server is
+        disconnected from the network thread main loop."""
         self.requested_hashes = set()
         self.change_sh_ctr = Monotonic(locking=True)
         self.change_scripthashes: defaultdict[str, int] = defaultdict(
@@ -127,6 +141,7 @@ class Synchronizer(ThreadJob):
         return (
             not self.requested_tx
             and not self.requested_histories
+            and not self.stale_histories
             and not self.requested_hashes
         )
 
@@ -177,6 +192,8 @@ class Synchronizer(ThreadJob):
                 continue
             unsubs.append(scripthash)
             self.announced_statuses.pop(scripthash, None)
+            self.stale_histories.pop(scripthash, None)
+            self.retried_histories.discard(scripthash)
             self.change_scripthashes_that_are_retired.add(scripthash)
             self.change_subs_expiry_candidates.discard(scripthash)
             self.change_subs.discard(scripthash)
@@ -245,6 +262,7 @@ class Synchronizer(ThreadJob):
             or sh not in self.change_scripthashes
             or sh in self.requested_tx_by_sh
             or sh in self.requested_histories
+            or sh in self.stale_histories
             or sh not in self.change_subs_active
         ):
             # this scripthash is either not change or is not subbed or is not yet
@@ -287,6 +305,10 @@ class Synchronizer(ThreadJob):
         if not addr:
             return  # Bad server response?
         self.announced_statuses[scripthash] = result
+        # The server's state changed, so a previous inconsistency might have been
+        # caused by a race. Give it a new chance.
+        self.stale_histories.pop(scripthash, None)
+        self.retried_histories.discard(scripthash)
         if scripthash in self.requested_histories:
             # A history request is in flight, and its response might reflect the
             # state prior to this status update. Don't send a concurrent request:
@@ -315,13 +337,30 @@ class Synchronizer(ThreadJob):
         announced_statuses = self.requested_histories.pop(scripthash)
         if not error:
             self._receive_history(scripthash, addr, result, announced_statuses)
-        # The history changed again while the request was in flight, and the
-        # wallet's history doesn't reflect the latest status (the response
-        # reflects an older status, or was rejected). Request it again.
-        if len(announced_statuses) > 1 and not self._is_history_up_to_date(
-            scripthash, addr
-        ):
+        if self._is_history_up_to_date(scripthash, addr):
+            self.retried_histories.discard(scripthash)
+        elif len(announced_statuses) > 1:
+            # The history changed while the request was in flight, and the response
+            # reflects an older status or was rejected: request it again.
             self._request_history(scripthash)
+        elif scripthash in self.retried_histories:
+            # Still inconsistent (or failing) after a retry, without a new status:
+            # disconnect, the subscriptions are sent again to the next server.
+            # This includes servers refusing a history over their max history limit,
+            # which loops if all the servers have that limit: handling this properly
+            # needs a dedicated error code from the servers.
+            self.print_error(
+                "error: inconsistent history for {}, disconnecting from the"
+                " server".format(addr)
+            )
+            self.retried_histories.discard(scripthash)
+            # Keep the wallet not up to date until the status is received again
+            self.requested_hashes.add(scripthash)
+            self._disconnect_server = True
+        else:
+            # Maybe a race between a server state change and its notification, or a
+            # temporary error: wait for a new status, or request again after a timeout.
+            self.stale_histories[scripthash] = time.monotonic()
         # Check that this scripthash is a candidate for purge
         self._check_change_scripthash(scripthash)
 
@@ -354,6 +393,20 @@ class Synchronizer(ThreadJob):
             self.wallet.receive_history_callback(addr, hist, tx_fees)
             # Request transactions we don't have
             self._request_missing_txs(hist, scripthash)
+
+    def _retry_stale_histories(self):
+        """Request again the histories that didn't match any announced status, if no
+        new status was announced within STALE_HISTORY_TIMEOUT"""
+        now = time.monotonic()
+        for scripthash, stale_time in list(self.stale_histories.items()):
+            if now - stale_time >= self.STALE_HISTORY_TIMEOUT:
+                del self.stale_histories[scripthash]
+                self.retried_histories.add(scripthash)
+                self.print_error(
+                    "requesting the inconsistent history again for",
+                    self.h2addr.get(scripthash),
+                )
+                self._request_history(scripthash)
 
     def _is_history_up_to_date(self, scripthash: str, addr: Address) -> bool:
         """Return True if the wallet's history for this address matches the latest
@@ -524,13 +577,21 @@ class Synchronizer(ThreadJob):
             if addresses_for_change:
                 self._subscribe_to_addresses(addresses_for_change, for_change=True)
 
-            # 3. Detect if situation has changed
+            # 3. Handle the histories inconsistent with the announced statuses
+            self._retry_stale_histories()
+            if self._disconnect_server:
+                self._disconnect_server = False
+                interface = self.network.interface
+                if interface is not None:
+                    self.network.connection_down(interface.server)
+
+            # 4. Detect if situation has changed
             up_to_date = self.is_up_to_date()
             if up_to_date != self.wallet.is_up_to_date():
                 self.wallet.set_up_to_date(up_to_date)
                 self.network.trigger_callback("wallet_updated", self.wallet)
 
-            # 4. Every 50 ticks (approx every 5 seconds), check that we are not over the change subs limit
+            # 5. Every 50 ticks (approx every 5 seconds), check that we are not over the change subs limit
             if self.limit_change_subs and up_to_date and self._tick_ct % 50 == 0:
                 self._check_change_subs_limits()
 
