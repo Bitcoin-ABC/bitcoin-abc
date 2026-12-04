@@ -433,6 +433,20 @@ async fn handle_token_info(
     Ok(Protobuf(indexer.txs(&node).token_info(&txid)?))
 }
 
+/// Wait until Chronik has processed validation-interface callbacks for the
+/// txs just broadcast, so clients can query them immediately.
+async fn sync_validation_interface_queue(
+    node: &NodeRef,
+) -> Result<(), ReportError> {
+    let node = Arc::clone(node);
+    tokio::task::spawn_blocking(move || {
+        node.bridge.sync_with_validation_interface_queue();
+    })
+    .await
+    .wrap_err("500: syncing validation interface queue failed")?;
+    Ok(())
+}
+
 async fn handle_broadcast_tx(
     Extension(indexer): Extension<ChronikIndexerRef>,
     Extension(node): Extension<NodeRef>,
@@ -452,9 +466,7 @@ async fn handle_broadcast_tx(
             )
             .await
     };
-    // Block for indexer being synced before returning so the user can query
-    // the broadcast txs right away
-    node.bridge.sync_with_validation_interface_queue();
+    sync_validation_interface_queue(&node).await?;
     // BroadcastResult Drop unsubscribes txid SubsGroup entries (also if this
     // handler future is cancelled mid-wait by a client disconnect).
     let mut broadcast_result = broadcast_result?;
@@ -489,9 +501,7 @@ async fn handle_broadcast_txs(
             )
             .await
     };
-    // Block for indexer being synced before returning so the user can query
-    // the broadcast txs right away
-    node.bridge.sync_with_validation_interface_queue();
+    sync_validation_interface_queue(&node).await?;
     // BroadcastResult Drop unsubscribes txid SubsGroup entries (also if this
     // handler future is cancelled mid-wait by a client disconnect).
     let mut broadcast_result = broadcast_result?;
