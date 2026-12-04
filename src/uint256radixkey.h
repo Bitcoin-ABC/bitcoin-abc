@@ -25,6 +25,13 @@ struct Uint256RadixKey {
         return base & mask.base;
     }
     operator size_t() const { return size_t(base.GetLow64()); }
+
+    bool operator==(const Uint256RadixKey &other) const {
+        return base == other.base;
+    }
+    bool operator!=(const Uint256RadixKey &other) const {
+        return !(*this == other);
+    }
 };
 
 // The radix tree relies on sizeof to gather the bit length of the key

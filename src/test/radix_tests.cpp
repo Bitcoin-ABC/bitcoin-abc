@@ -536,18 +536,20 @@ BOOST_AUTO_TEST_CASE(uint256_key_wrapper) {
     Uint256RadixKey key = uint256S(
         "AA00000000000000000000000000000000000000000000000000000000000000");
 
-    auto checkEqual = [&](const Uint256RadixKey &val, const uint256 &expected) {
-        BOOST_CHECK_EQUAL(ArithToUint256(val.base), expected);
-    };
-
     auto checkOperands = [&](const Uint256RadixKey &val,
-                             const uint256 &expected_uint256,
+                             const Uint256RadixKey &expected,
                              const size_t expected_size_t) {
-        checkEqual(val, expected_uint256);
+        BOOST_CHECK(val == expected);
+        BOOST_CHECK(!(val != expected));
+        // -0 is still 0, so we skip that case
+        if (expected != Uint256RadixKey(uint256::ZERO)) {
+            BOOST_CHECK(val != Uint256RadixKey(-expected.base));
+        }
 
-        checkEqual(val & Uint256RadixKey(uint256::ZERO), uint256::ZERO);
-        checkEqual(val & val, expected_uint256);
-        checkEqual(val & TestElementUint256::MinusOne(), expected_uint256);
+        BOOST_CHECK((val & Uint256RadixKey(uint256::ZERO)) ==
+                    Uint256RadixKey(uint256::ZERO));
+        BOOST_CHECK((val & val) == expected);
+        BOOST_CHECK((val & TestElementUint256::MinusOne()) == expected);
 
         BOOST_CHECK_EQUAL(size_t(val), expected_size_t);
     };
