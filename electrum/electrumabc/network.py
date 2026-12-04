@@ -1760,15 +1760,22 @@ class Network(util.DaemonThread):
                         )
                         branch.write(b"", 0)
                         branch.save_header(interface.bad_header)
-                        interface.set_mode(Interface.Mode.CATCH_UP)
                         interface.print_error(
                             f"switching from chain with base height "
                             f"{interface.blockchain.base_height} to new branch with "
                             f"base height {branch.base_height}"
                         )
                         interface.blockchain = branch
-                        next_height = interface.bad + 1
-                        interface.blockchain.catch_up = interface.server
+                        # Catch up to the server tip if it is above the fork point.
+                        # Else (the server tip was replaced by another block at the
+                        # same height) just switch back to DEFAULT mode and wait
+                        # for the next tip.
+                        if interface.bad < interface.tip:
+                            interface.set_mode(Interface.Mode.CATCH_UP)
+                            next_height = interface.bad + 1
+                            interface.blockchain.catch_up = interface.server
+                        else:
+                            next_height = None
                 else:
                     bh = interface.blockchain.height()
                     next_height = None

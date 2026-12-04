@@ -25,6 +25,8 @@
 Test how the software behaves in a reorg
 """
 
+import os
+import re
 import time
 import unittest
 
@@ -59,6 +61,40 @@ class TestReorg(ElectrumABCTestCase):
             info["blockchain_height"],
         ) == (bitcoind_height, server_height, local_height)
 
+    def local_headers_at(self, height: int) -> set[str]:
+        """Return the raw headers (hex) stored at this height in all of the Electrum
+        ABC header chains (main chain and forks)."""
+        headers_dir = os.path.join(self.electrum_data_dir, "regtest")
+        chains = [(os.path.join(headers_dir, "blockchain_headers"), 0)]
+        forks_dir = os.path.join(headers_dir, "forks")
+        if os.path.isdir(forks_dir):
+            for filename in os.listdir(forks_dir):
+                m = re.fullmatch(r"fork_\d+_(\d+)", filename)
+                if m:
+                    chains.append((os.path.join(forks_dir, filename), int(m[1])))
+        headers = set()
+        for path, base_height in chains:
+            if height < base_height:
+                continue
+            try:
+                with open(path, "rb") as f:
+                    f.seek((height - base_height) * 80)
+                    header = f.read(80)
+            except FileNotFoundError:
+                # A fork file can be renamed when swapping chains
+                continue
+            if len(header) == 80:
+                headers.add(header.hex())
+        return headers
+
+    def mine_and_wait_for_header(self, height: int):
+        """Mine a block at height and wait until Electrum ABC stored its header"""
+        blockhash = self.generatetoaddress(1, ADDRESS_NOT_MINE)[0]
+        header = self.node.getblockheader(blockhash, False)
+        wait_until(lambda: header in self.local_headers_at(height))
+        wait_until(lambda: self.check_tip_height(height, height, height))
+        return blockhash
+
     def test_1_block_reorg(self):
         """
         Historically in Bitcoin (Cash) a reorg meant that a branch of the blockchain
@@ -91,6 +127,49 @@ class TestReorg(ElectrumABCTestCase):
         wait_until(lambda: self.check_tip_height(height + 1, height + 1, height + 1))
 
         # Advance the chain past the previous tip
+        self.generatetoaddress(1, ADDRESS_NOT_MINE)
+        wait_until(lambda: self.check_tip_height(height + 2, height + 2, height + 2))
+
+    def test_1_block_reorg_twice(self):
+        """
+        A block is parked and replaced by another block at the same height, which is
+        itself parked and replaced by a third block at the same height. When the third
+        block arrives, Electrum ABC already has a fork at that height, with the same
+        length as the main chain.
+        """
+        now = int(time.time())
+        self.node.setmocktime(now)
+        height = self.node.getblockchaininfo()["blocks"]
+        wait_until(lambda: self.check_tip_height(height, height, height))
+
+        for i in range(2):
+            # After the first iteration, the local height is already height + 1
+            # because of the parked block, so also wait for the new header to be
+            # stored.
+            blockhash_to_park = self.mine_and_wait_for_header(height + 1)
+            self.node.parkblock(blockhash_to_park)
+            wait_until(
+                lambda: self.check_tip_height(
+                    bitcoind_height=height,
+                    server_height=height,
+                    local_height=height + 1,
+                )
+            )
+            # bump the mocktime so the block hash will be different for this height
+            self.node.setmocktime(now + 100 * (i + 1))
+
+        # Electrum ABC must not request a header above the server tip, which would
+        # cause the server to be disconnected. Such a request would be sent right
+        # after storing the header.
+        self.mine_and_wait_for_header(height + 1)
+        # Without the fix, the disconnection usually happens before the height check
+        # above passes (the server height is then 0). In case it didn't, make a
+        # request to the server after the header was stored, so the error response
+        # to the request sent before has very likely been processed.
+        rpc("getaddresshistory", address=ADDRESS_NOT_MINE)
+        self.assertTrue(rpc("getinfo")["connected"])
+
+        # Advance the chain past the previous tips
         self.generatetoaddress(1, ADDRESS_NOT_MINE)
         wait_until(lambda: self.check_tip_height(height + 2, height + 2, height + 2))
 
