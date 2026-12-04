@@ -110,8 +110,7 @@ class TestReorg(ElectrumABCTestCase):
         height = self.node.getblockchaininfo()["blocks"]
         wait_until(lambda: self.check_tip_height(height, height, height))
 
-        blockhash_to_park = self.generatetoaddress(1, ADDRESS_NOT_MINE)[0]
-        wait_until(lambda: self.check_tip_height(height + 1, height + 1, height + 1))
+        blockhash_to_park = self.mine_and_wait_for_header(height + 1)
 
         self.node.parkblock(blockhash_to_park)
         # Sync fulcrum and Electrum. The local height is the longest local chain.
@@ -123,12 +122,12 @@ class TestReorg(ElectrumABCTestCase):
 
         # bump the mocktime so the block hash will be different for this height
         self.node.setmocktime(now + 100)
-        self.generatetoaddress(1, ADDRESS_NOT_MINE)
-        wait_until(lambda: self.check_tip_height(height + 1, height + 1, height + 1))
+        # The local height is already height + 1 because of the parked block, so
+        # also wait for the new header to be stored.
+        self.mine_and_wait_for_header(height + 1)
 
         # Advance the chain past the previous tip
-        self.generatetoaddress(1, ADDRESS_NOT_MINE)
-        wait_until(lambda: self.check_tip_height(height + 2, height + 2, height + 2))
+        self.mine_and_wait_for_header(height + 2)
 
     def test_1_block_reorg_twice(self):
         """
