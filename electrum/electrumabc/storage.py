@@ -233,6 +233,7 @@ class WalletStorage(PrintError):
         """Set a password to be used for encrypting this storage."""
         if enc_version is None:
             enc_version = self._encryption_version
+        old_encryption = (self.pubkey, self._encryption_version)
         if password and enc_version != STO_EV_PLAINTEXT:
             ec_key = self.get_key(password)
             self.pubkey = ec_key.get_public_key_hex()
@@ -240,6 +241,10 @@ class WalletStorage(PrintError):
         else:
             self.pubkey = None
             self._encryption_version = STO_EV_PLAINTEXT
+        if (self.pubkey, self._encryption_version) != old_encryption:
+            # The file must be rewritten with the new encryption even if the
+            # data itself did not change.
+            self.db.set_modified(True)
 
     def requires_upgrade(self) -> bool:
         if not self.is_past_initial_decryption():

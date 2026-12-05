@@ -12,7 +12,7 @@ from ..bitcoin import TYPE_ADDRESS, ScriptType, push_script
 from ..json_db import FINAL_SEED_VERSION
 from ..keystore import HardwareKeyStore
 from ..simple_config import SimpleConfig
-from ..storage import WalletStorage
+from ..storage import STO_EV_USER_PW, WalletStorage
 from ..transaction import OutPoint, Transaction, TxInput, TxOutput
 from ..uint256 import UInt256
 from ..util import NotEnoughFunds
@@ -78,6 +78,60 @@ class TestWalletStorage(WalletTestCase):
         with open(self.wallet_path, "r", encoding="utf-8") as f:
             contents = f.read()
         self.assertEqual(some_dict, json.loads(contents))
+
+    def test_put_flags_modified_only_on_change(self):
+        storage = WalletStorage(self.wallet_path)
+        storage.put("a", {"b": [1, 2]})
+        storage.write()
+        self.assertFalse(storage.db.modified())
+
+        # Same key and an equal value, or removing a missing key: no change
+        self.assertFalse(storage.db.put("a", {"b": [1, 2]}))
+        self.assertFalse(storage.db.put("missing", None))
+        self.assertFalse(storage.db.modified())
+
+        self.assertTrue(storage.db.put("a", {"b": [1, 2, 3]}))
+        self.assertTrue(storage.db.modified())
+        storage.write()
+        self.assertFalse(storage.db.modified())
+
+        self.assertTrue(storage.db.put("a", None))
+        self.assertTrue(storage.db.modified())
+
+    def test_write_skips_unmodified_storage(self):
+        storage = WalletStorage(self.wallet_path)
+        storage.put("a", "b")
+        storage.write()
+        # write() replaces the file with a new one, so the inode changes on
+        # every actual write
+        inode = os.stat(self.wallet_path).st_ino
+
+        storage.put("a", "b")
+        storage.write()
+        self.assertEqual(inode, os.stat(self.wallet_path).st_ino)
+
+        storage.put("a", "c")
+        storage.write()
+        self.assertNotEqual(inode, os.stat(self.wallet_path).st_ino)
+
+    def test_set_password_rewrites_unmodified_storage(self):
+        storage = WalletStorage(self.wallet_path)
+        storage.put("a", "b")
+        storage.write()
+
+        # Only the encryption changes, not the data
+        storage.set_password("secret", STO_EV_USER_PW)
+        storage.write()
+        storage = WalletStorage(self.wallet_path)
+        self.assertTrue(storage.is_encrypted())
+        storage.decrypt("secret")
+        self.assertEqual("b", storage.get("a"))
+
+        storage.set_password(None)
+        storage.write()
+        storage = WalletStorage(self.wallet_path)
+        self.assertFalse(storage.is_encrypted())
+        self.assertEqual("b", storage.get("a"))
 
 
 class TestCreateRestoreWallet(WalletTestCase):
@@ -168,6 +222,21 @@ class TestCreateRestoreWallet(WalletTestCase):
             Address.from_string("qzrseeup3rhehuaf9e6nr3sgm6t5eegufuuht750at"),
             wallet.get_receiving_addresses()[0],
         )
+
+    def test_encrypt_watching_only_wallet_file(self):
+        """Enabling file encryption on a watching-only wallet changes nothing in
+        the wallet data, but the file must still be rewritten encrypted."""
+        text = "xpub6CUzEfgtza7ZNtfDGYwHPnbPMPiQh93mAbP6v7C3ozUgkZq4tXSgYb9qqZ62oh8RCeexdSF7ZJmTzCm5bdWLB3zSMF8rNfuY8kccNAsdF4d"
+        wallet = restore_wallet_from_text(
+            text, path=self.wallet_path, config=self.config
+        )["wallet"]
+        self.assertFalse(wallet.storage.is_encrypted())
+
+        wallet.update_password(None, "secret", encrypt_storage=True)
+        storage = WalletStorage(self.wallet_path)
+        self.assertTrue(storage.is_encrypted())
+        storage.decrypt("secret")
+        self.assertEqual(text, Wallet(storage).keystore.get_master_public_key())
 
     def test_restore_wallet_from_text_xprv(self):
         text = "xprv9y4nb6Akxru8R68sYGrihutfqUgMNxmiF83ViTf65MobJrRRyHWc1M8mSZJSmZ1nQCJntxmF99sKGkkcQQGziECvdkwA4kqxsH5srNAzRin"

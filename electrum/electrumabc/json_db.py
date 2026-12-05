@@ -60,14 +60,6 @@ class JsonDB(PrintError):
     def modified(self):
         return self._modified
 
-    def modifier(func):
-        def wrapper(self, *args, **kwargs):
-            with self.lock:
-                self._modified = True
-                return func(self, *args, **kwargs)
-
-        return wrapper
-
     def locked(func):
         def wrapper(self, *args, **kwargs):
             with self.lock:
@@ -84,14 +76,21 @@ class JsonDB(PrintError):
             v = copy.deepcopy(v)
         return v
 
-    @modifier
+    @locked
     def put(self, key, value) -> bool:
+        """Store a deep copy of value under key, or remove key if value is None.
+
+        Return True and flag the db as modified only if the stored data changed,
+        so that storage.write() can skip rewriting the file otherwise.
+        """
         if value is not None:
             if self.data.get(key) != value:
                 self.data[key] = copy.deepcopy(value)
+                self._modified = True
                 return True
         elif key in self.data:
             self.data.pop(key)
+            self._modified = True
             return True
         return False
 
