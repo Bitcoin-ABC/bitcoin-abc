@@ -288,7 +288,7 @@ class AbstractWallet(PrintError, SPVDelegate):
         # Removes defunct entries from self.pruned_txo asynchronously
         self.pruned_txo_cleaner_thread = None
 
-        # Cache of Address -> (c,u,x) balance. This cache is used by
+        # Cache of Address -> (maturity_key, (c,u,x) balance). This cache is used by
         # get_addr_balance to significantly speed it up (it is called a lot).
         # Cache entries are invalidated when tx's are seen involving this
         # address (address history chages). Entries to this cache are added
@@ -298,7 +298,9 @@ class AbstractWallet(PrintError, SPVDelegate):
         # allows us to get away with such things. As such do not iterate over
         # this dict, but simply add/remove items to/from it in 1-liners (which
         # Python's GIL makes thread-safe implicitly).
-        self._addr_bal_cache: dict[Address, tuple[int, int, int]] = {}
+        self._addr_bal_cache: dict[
+            Address, tuple[int | None, tuple[int, int, int]]
+        ] = {}
 
         # We keep a set of the wallet and receiving addresses so that is_mine()
         # checks are O(logN) rather than O(N). This creates/resets that cache.
@@ -1018,7 +1020,11 @@ class AbstractWallet(PrintError, SPVDelegate):
         if not exclude_frozen_coins:
             cached = self._addr_bal_cache.get(address)
             if cached is not None:
-                return cached
+                cached_key, cached_result = cached
+                # Coinbase maturity only depends on the coin's height and on
+                # the mempool height.
+                if cached_key in (None, mempoolHeight):
+                    return cached_result
         received, sent = self.get_addr_io(address)
         c = u = x = 0
         had_cb = False
@@ -1042,40 +1048,17 @@ class AbstractWallet(PrintError, SPVDelegate):
                 else:
                     u -= v
         result = c, u, x
-        if not exclude_frozen_coins and not had_cb:
+        if not exclude_frozen_coins:
             # Cache the results.
             # Cache needs to be invalidated if a transaction is added to/
             # removed from addr history.  (See self._addr_bal_cache calls
             # related to this littered throughout this file).
             #
-            # Note that as a performance tweak we don't ever cache balances for
-            # addresses involving coinbase coins. The rationale being as
-            # follows: Caching of balances of the coinbase addresses involves
-            # a dynamic quantity: maturity of the coin (which considers the
-            # ever-changing block height).
-            #
-            # There wasn't a good place in this codebase to signal the maturity
-            # happening (and thus invalidate the cache entry for the exact
-            # address that holds the coinbase coin in question when a new
-            # block is found that matures a coinbase coin).
-            #
-            # In light of that fact, a possible approach would be to invalidate
-            # this entire cache when a new block arrives (this is what Electrum
-            # does). However, for Electron Cash with its focus on many addresses
-            # for future privacy features such as integrated CashShuffle --
-            # being notified in the wallet and invalidating the *entire* cache
-            # whenever a new block arrives (which is the exact time you do
-            # the most GUI refreshing and calling of this function) seems a bit
-            # heavy-handed, just for sake of the (relatively rare, for the
-            # average user) coinbase-carrying addresses.
-            #
-            # It's not a huge performance hit for the coinbase addresses to
-            # simply not cache their results, and have this function recompute
-            # their balance on each call, when you consider that as a
-            # consequence of this policy, all the other addresses that are
-            # non-coinbase can benefit from a cache that stays valid for longer
-            # than 1 block (so long as their balances haven't changed).
-            self._addr_bal_cache[address] = result
+            # Coinbase maturity depends on the chain tip, so balances of
+            # addresses with coinbase coins are only valid for the tip they
+            # were computed for.
+            cache_key = mempoolHeight if had_cb else None
+            self._addr_bal_cache[address] = (cache_key, result)
         return result
 
     def get_spendable_coins(
@@ -1661,6 +1644,7 @@ class AbstractWallet(PrintError, SPVDelegate):
                 if not any(x[0] == txid for x in cur_hist):
                     cur_hist.append((txid, 0))
                     self._history[addr] = cur_hist
+                    self._addr_bal_cache.pop(addr, None)  # invalidate cache entry
 
     TxHistory = namedtuple(
         "TxHistory", "tx_hash, height, conf, timestamp, amount, balance"
