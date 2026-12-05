@@ -86,13 +86,6 @@ class JsonDB(PrintError):
 
     @modifier
     def put(self, key, value) -> bool:
-        try:
-            json.dumps(key, cls=MyEncoder)
-            json.dumps(value, cls=MyEncoder)
-        except Exception:
-            # note: "value" might be secret material, should probably not log it
-            self.print_error(f"json error: cannot save {key=!r} ({type(value)})")
-            return False
         if value is not None:
             if self.data.get(key) != value:
                 self.data[key] = copy.deepcopy(value)
