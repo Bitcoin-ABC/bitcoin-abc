@@ -29,7 +29,7 @@ mv $FFI_OUTDIR/ecash_lib_wasm_bg.wasm $FFI_OUTDIR/ecash_lib_wasm_bg_browser.wasm
 mv $FFI_OUTDIR/ecash_lib_wasm_bg.wasm.d.ts $FFI_OUTDIR/ecash_lib_wasm_bg_browser.wasm.d.ts
 mv $FFI_OUTDIR/ecash_lib_wasm.d.ts $FFI_OUTDIR/ecash_lib_wasm_browser.d.ts
 mv $FFI_OUTDIR/ecash_lib_wasm.js $FFI_OUTDIR/ecash_lib_wasm_browser.js
-sed -i'' -e 's/ecash_lib_wasm_bg/ecash_lib_wasm_bg_browser/g' $FFI_OUTDIR/ecash_lib_wasm_browser.js
+sed -i'' -e 's/ecash_lib_wasm_bg\(\.\w\)/ecash_lib_wasm_bg_browser\1/g' $FFI_OUTDIR/ecash_lib_wasm_browser.js
 
 # Create JS file with a variable of the wasm binary encoded as base64
 ECASH_LIB_WASM_JS=$FFI_OUTDIR/ecash_lib_wasm_bg_browser.js
