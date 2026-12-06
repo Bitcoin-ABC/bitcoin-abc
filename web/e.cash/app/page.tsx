@@ -16,8 +16,22 @@ import FeaturedArticles from "./components/Home/FeaturedArticles";
 import GettingStarted from "./components/Home/GettingStarted";
 import FAQ from "./components/Home/FAQ";
 import TeamList from "./components/Home/TeamList";
+import { faqs } from "./data/faqs";
 
 export default function Home() {
+  const faqSchema = {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    mainEntity: faqs.map(({ question, answer }) => ({
+      "@type": "Question",
+      name: question,
+      acceptedAnswer: {
+        "@type": "Answer",
+        text: answer.replace(/\[([^\]]+)\]\(([^)]+)\)/g, "$1 ($2)"),
+      },
+    })),
+  };
+
   return (
     <main>
       <Hero />
@@ -36,6 +50,12 @@ export default function Home() {
       <GettingStarted />
       <FeaturedArticles />
       <FAQ />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(faqSchema).replace(/</g, "\\u003c"),
+        }}
+      ></script>
     </main>
   );
 }

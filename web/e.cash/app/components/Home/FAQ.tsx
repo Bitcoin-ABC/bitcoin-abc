@@ -126,7 +126,7 @@ export default function FAQ() {
                   className={cn(
                     "mt-4 overflow-hidden text-left font-light text-gray-300 transition-all duration-800 ease-in-out select-none",
                     isOpen
-                      ? "max-h-[600px] opacity-100"
+                      ? "max-h-[800px] opacity-100"
                       : "mt-0 max-h-0 opacity-0",
                   )}
                 >
