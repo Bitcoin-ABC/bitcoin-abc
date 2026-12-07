@@ -23,8 +23,10 @@ from ..wallet import (
     create_new_wallet,
     restore_wallet_from_text,
     sweep,
+    sweep_may_burn_tokens,
     sweep_preparations,
 )
+from .test_slp import P2PKH, make_tx_hex
 
 
 class FakeSynchronizer:
@@ -431,6 +433,37 @@ class TestSweep(unittest.TestCase):
         self.assertEqual(tx.input_value(), 14000)
         self.assertEqual(tx.output_value(), 600)
         self.assertEqual(tx.get_fee(), fee)
+
+
+class TestSweepMayBurnTokens(unittest.TestCase):
+    def test_sweep_may_burn_tokens(self):
+        op_return_tx = make_tx_hex("6a04534c5000", [P2PKH])
+        plain_tx = make_tx_hex(P2PKH, [P2PKH])
+        txs = {
+            Transaction(bytes.fromhex(raw)).txid(): raw
+            for raw in (op_return_tx, plain_tx)
+        }
+        op_return_txid, plain_txid = txs
+
+        class TxNetwork:
+            def synchronous_get(self, request):
+                req, [txid] = request
+                assert req == "blockchain.transaction.get"
+                return txs[txid]
+
+        def check(outpoints) -> bool:
+            inputs = [
+                TxInput.from_scriptsig(OutPoint(UInt256.from_hex(txid), n), 0, b"")
+                for txid, n in outpoints
+            ]
+            return sweep_may_burn_tokens(inputs, TxNetwork())
+
+        self.assertFalse(check([]))
+        self.assertFalse(check([(plain_txid, 1)]))
+        # Output 0 can't hold tokens, so the parent tx is not even fetched
+        self.assertFalse(check([(op_return_txid, 0), (32 * "ff", 0)]))
+        self.assertTrue(check([(op_return_txid, 1)]))
+        self.assertTrue(check([(plain_txid, 1), (op_return_txid, 1)]))
 
 
 class TestAddInputInfo(WalletTestCase):

@@ -701,7 +701,9 @@ class Commands:
     def sweep(self, privkey, destination, fee=None, nocheck=False, imax=100):
         """Sweep private keys. Returns a transaction that spends UTXOs from
         privkey to a destination address. The transaction is not
-        broadcasted."""
+        broadcasted.
+        Warning: all UTXOs are spent, including the ones holding SLP or ALP
+        tokens, so any such tokens are burned."""
         from .wallet import sweep
 
         tx_fee = satoshis(fee)

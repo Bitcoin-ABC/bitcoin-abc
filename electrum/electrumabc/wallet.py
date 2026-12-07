@@ -148,7 +148,10 @@ def sweep_preparations(
     imax: int = 100,
 ) -> tuple[list[TxInput], dict[bytes, tuple[bytes, bool]]]:
     """Returns (utxos, keypairs) for a list of WIF private keys, where utxos is a list
-    of dictionaries, and keypairs is a {pubkey_hex: (privkey, is_compressed)} map."""
+    of dictionaries, and keypairs is a {pubkey_hex: (privkey, is_compressed)} map.
+
+    Token information is not checked: spending the returned UTXOs burns any SLP or
+    ALP tokens they hold. See sweep_may_burn_tokens."""
 
     class InputsMaxxed(Exception):
         pass
@@ -212,6 +215,24 @@ def sweep_preparations(
     return inputs, keypairs
 
 
+def sweep_may_burn_tokens(inputs: Sequence[TxInput], network: Network) -> bool:
+    """Return True if any of the inputs might hold SLP or ALP tokens.
+
+    This is a rough check: token outputs are never at index 0, and the transaction
+    creating them has an OP_RETURN output at index 0."""
+    txids = {str(inp.outpoint.txid) for inp in inputs if inp.outpoint.n > 0}
+    for txid in txids:
+        raw_tx = network.synchronous_get(("blockchain.transaction.get", [txid]))
+        outputs = Transaction(bytes.fromhex(raw_tx)).outputs()
+        if (
+            outputs
+            and outputs[0].type == bitcoin.TYPE_SCRIPT
+            and outputs[0].destination.is_opreturn()
+        ):
+            return True
+    return False
+
+
 def sweep(
     privkeys: Sequence[str],
     network: Network,
@@ -221,7 +242,8 @@ def sweep(
     imax: int = 100,
     sign_schnorr: bool = False,
 ) -> Transaction:
-    """Build a transaction sweeping all coins for a list of WIF keys."""
+    """Build a transaction sweeping all coins for a list of WIF keys.
+    Any SLP or ALP tokens held by these coins are burned."""
     inputs, keypairs = sweep_preparations(privkeys, network, imax)
     total = sum(i.get_value() for i in inputs)
     if fee is None:

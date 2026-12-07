@@ -60,7 +60,7 @@ from electrumabc.transaction import (
     TxOutput,
 )
 from electrumabc.util import ExcessiveFee, NotEnoughFunds
-from electrumabc.wallet import sweep_preparations
+from electrumabc.wallet import sweep_may_burn_tokens, sweep_preparations
 
 from .amountedit import AmountEdit, MyLineEdit, XECAmountEdit
 from .bip38_importer import Bip38Importer
@@ -1509,8 +1509,23 @@ class SendTab(QtWidgets.QWidget, MessageBoxMixin, PrintError):
 
         address_text = get_address_text()
 
+        def find_coins():
+            inputs, keypairs = sweep_preparations(keys, self.network)
+            return inputs, keypairs, sweep_may_burn_tokens(inputs, self.network)
+
         def on_success(result):
-            inputs, keypairs = result
+            inputs, keypairs, may_burn_tokens = result
+            if may_burn_tokens and not self.question(
+                _(
+                    "Some of the coins to be swept may hold SLP or ALP tokens. "
+                    "Sweeping them will burn the tokens.\n\n"
+                    "Use a token-aware wallet to recover the tokens first. "
+                    "Do you want to sweep anyway?"
+                ),
+                title=_("Tokens may be burned"),
+                icon=QtWidgets.QMessageBox.Warning,
+            ):
+                return
             try:
                 self.tx_external_keypairs = keypairs
                 self.payto_e.setText(address_text)
@@ -1529,7 +1544,7 @@ class SendTab(QtWidgets.QWidget, MessageBoxMixin, PrintError):
         WaitingDialog(
             self,
             _("Looking for coins to sweep..."),
-            partial(sweep_preparations, keys, self.network),
+            find_coins,
             on_success,
             on_error,
             disable_escape_key=True,
