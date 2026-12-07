@@ -1503,17 +1503,37 @@ class SendTab(QtWidgets.QWidget, MessageBoxMixin, PrintError):
                 else:
                     self.show_message(_("User cancelled"))
                     return
-            inputs, keypairs = sweep_preparations(keys, self.network)
-            self.tx_external_keypairs = keypairs
-            self.payto_e.setText(get_address_text())
-            self.spend_coins([inp.to_coin_dict() for inp in inputs])
-            self.spend_max()
         except Exception as e:
             self.show_message(str(e))
             return
-        self.payto_e.setFrozen(True)
-        self.amount_e.setFrozen(True)
-        self.warn_if_watching_only()
+
+        address_text = get_address_text()
+
+        def on_success(result):
+            inputs, keypairs = result
+            try:
+                self.tx_external_keypairs = keypairs
+                self.payto_e.setText(address_text)
+                self.spend_coins([inp.to_coin_dict() for inp in inputs])
+                self.spend_max()
+            except Exception as e:
+                self.show_message(str(e))
+                return
+            self.payto_e.setFrozen(True)
+            self.amount_e.setFrozen(True)
+            self.window.warn_if_watching_only()
+
+        def on_error(exc_info):
+            self.show_message(str(exc_info[1]))
+
+        WaitingDialog(
+            self,
+            _("Looking for coins to sweep..."),
+            partial(sweep_preparations, keys, self.network),
+            on_success,
+            on_error,
+            disable_escape_key=True,
+        )
 
     def on_toggled_opreturn(self, b):
         if not b:
