@@ -122,5 +122,60 @@ class TestInterfaceSSLVerify(unittest.TestCase):
             self.assertEqual(cm.exception.verify_code, 20)
 
 
+class TestInterfaceRequestTimeout(unittest.TestCase):
+    def setUp(self):
+        self.client_sock, self.server_sock = socket.socketpair()
+        self.interface = interface.Interface("localhost:50001:t", self.client_sock)
+        self.interface.queue_request("blockchain.scripthash.get_history", ["aa"], 1)
+        self.interface.queue_request("server.ping", [], 2)
+        self.assertTrue(self.interface.send_requests())
+        self.assertEqual(set(self.interface.unanswered_requests), {1, 2})
+
+    def tearDown(self):
+        self.interface.close()
+        self.server_sock.close()
+
+    def server_send(self, data: bytes):
+        self.server_sock.sendall(data)
+        self.interface.get_responses()
+
+    def age_request(self, request_id: int, seconds: float):
+        self.interface.request_send_times[request_id] -= seconds
+
+    def test_no_timeout_while_waiting(self):
+        self.assertFalse(self.interface.has_timed_out())
+        self.age_request(1, interface.REQUEST_MAX_AGE - 1)
+        self.assertFalse(self.interface.has_timed_out())
+
+    def test_unanswered_request_with_other_traffic(self):
+        # The server answers the ping and sends notifications, but never answers
+        # the history request
+        self.server_send(b'{"jsonrpc": "2.0", "result": null, "id": 2}\n')
+        self.server_send(
+            b'{"jsonrpc": "2.0", "method": "blockchain.headers.subscribe",'
+            b' "params": [{"height": 1, "hex": ""}]}\n'
+        )
+        self.interface.queue_request("server.ping", [], 3)
+        self.assertTrue(self.interface.send_requests())
+        self.assertEqual(set(self.interface.unanswered_requests), {1, 3})
+        self.age_request(1, interface.REQUEST_MAX_AGE + 1)
+        self.assertTrue(self.interface.has_timed_out())
+
+    def test_answered_request(self):
+        self.age_request(1, interface.REQUEST_MAX_AGE + 1)
+        self.server_send(b'{"jsonrpc": "2.0", "result": [], "id": 1}\n')
+        self.assertNotIn(1, self.interface.request_send_times)
+        self.assertFalse(self.interface.has_timed_out())
+
+    def test_receiving_large_response(self):
+        # A large response is being downloaded
+        self.age_request(1, interface.REQUEST_MAX_AGE + 1)
+        self.server_send(b'{"jsonrpc": "2.0", "result": [')
+        self.assertFalse(self.interface.has_timed_out())
+        # The download stalls
+        self.interface.pipe.recv_time -= interface.REQUEST_TIMEOUT + 1
+        self.assertTrue(self.interface.has_timed_out())
+
+
 if __name__ == "__main__":
     unittest.main()

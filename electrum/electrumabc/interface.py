@@ -77,6 +77,9 @@ PING_INTERVAL = 300
 SOCKET_CONNECT_TIMEOUT = 10
 SOCKET_TIMEOUT = 2
 REQUEST_TIMEOUT = 30
+REQUEST_MAX_AGE = 120
+"""Seconds after which the interface times out if its oldest request is still
+unanswered, regardless of other traffic, unless a message is being received"""
 
 
 def Connection(
@@ -419,6 +422,11 @@ class JSONSocketPipe(PrintError):
     def idle_time(self) -> float:
         return time.time() - self.recv_time
 
+    def is_receiving_message(self) -> bool:
+        """Return True if part of a message was received and more data arrived
+        recently, e.g. a large response is being downloaded"""
+        return bool(self.recv_buf) and self.idle_time() < REQUEST_TIMEOUT
+
     def get_selectloop_info(self) -> tuple[bool, bool]:
         """Returns tuple:
 
@@ -626,6 +634,8 @@ class Interface(PrintError):
         """[(method, params, id), ...]"""
         self.unanswered_requests: dict[int, InterfaceRequest] = {}
         """{id: (method, params, id), ...}"""
+        self.request_send_times: dict[int, float] = {}
+        """{id: time the request was sent}, in the order the requests were sent"""
         self.last_send = time.time()
 
         self.mode: Interface.Mode | None = None
@@ -760,10 +770,12 @@ class Interface(PrintError):
             return False
 
         self.unsent_requests = self.unsent_requests[n:]
+        now = time.time()
         for request in wire_requests:
             if self.debug:
                 self.print_error("-->", request)
             self.unanswered_requests[request[2]] = request
+            self.request_send_times[request[2]] = now
         return True
 
     def ping_required(self) -> bool:
@@ -772,12 +784,28 @@ class Interface(PrintError):
 
     def has_timed_out(self) -> bool:
         """Returns True if the interface has timed out."""
+        if not self.unanswered_requests:
+            return False
+        now = time.time()
         if (
-            self.unanswered_requests
-            and time.time() - self.request_time > REQUEST_TIMEOUT
+            now - self.request_time > REQUEST_TIMEOUT
             and self.pipe.idle_time() > REQUEST_TIMEOUT
         ):
             self.print_error("timeout", len(self.unanswered_requests))
+            return True
+        # The check above is defeated by any traffic, e.g. notifications or responses
+        # to other requests. Also time out if a request is never answered, so it is
+        # sent again to the next server instead of being pending forever.
+        oldest_id, oldest_send_time = next(iter(self.request_send_times.items()))
+        if (
+            now - oldest_send_time > REQUEST_MAX_AGE
+            and not self.pipe.is_receiving_message()
+        ):
+            method = self.unanswered_requests[oldest_id][0]
+            self.print_error(
+                f"timeout: {method} request unanswered for"
+                f" {now - oldest_send_time:.0f}s"
+            )
             return True
 
         return False
@@ -831,6 +859,7 @@ class Interface(PrintError):
                 responses.append((None, response))
             else:
                 request = self.unanswered_requests.pop(wire_id, None)
+                self.request_send_times.pop(wire_id, None)
                 if request:
                     responses.append((request, response))
                 else:
