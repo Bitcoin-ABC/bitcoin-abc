@@ -2,7 +2,7 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
-import { ValidationError } from '../methods/errors';
+import { HttpError, ValidationError } from '../methods/errors';
 
 /** Minimal UTXO shape needed to sum fungible token atoms. */
 export type TokenUtxoLike = {
@@ -114,4 +114,35 @@ export const pairPricingReserves = (
         reserveIn,
         reserveOut,
     };
+};
+
+/**
+ * Refuse a quote or settle while either token still has a fungible coin
+ * that Avalanche has not finalized. Pricing must not drop those atoms
+ * and trade against the coins that remain.
+ */
+export const assertFungibleReservesFinal = (
+    sellerUtxos: Iterable<TokenUtxoLike>,
+    slushUtxos: Iterable<TokenUtxoLike>,
+    fromTokenId: string,
+    toTokenId: string,
+): void => {
+    const ids = new Set([fromTokenId.toLowerCase(), toTokenId.toLowerCase()]);
+    for (const utxos of [sellerUtxos, slushUtxos]) {
+        for (const utxo of utxos) {
+            if (utxo.isFinal !== false) {
+                continue;
+            }
+            const token = utxo.token;
+            if (token === undefined || token.isMintBaton) {
+                continue;
+            }
+            if (ids.has(token.tokenId.toLowerCase())) {
+                throw new HttpError(
+                    503,
+                    'A reserve coin on this pair is not finalized',
+                );
+            }
+        }
+    }
 };

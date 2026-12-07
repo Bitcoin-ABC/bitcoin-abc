@@ -18,6 +18,7 @@ import type { BookHub } from '../ops/bookHub';
 import type { BookSnapshot } from '../ops/bookSnapshot';
 import { quoteExactIn, spotToPerWholeFrom } from '../pricing/quotes';
 import {
+    assertFungibleReservesFinal,
     pairPricingReserves,
     sumFungibleAtoms,
     type PairReserves,
@@ -238,6 +239,12 @@ export const createQuoteRouter = (deps: QuoteRouteDeps): Router => {
         toTokenId: string,
     ): PairReserves => {
         localBook?.assertPricingOpen(fromTokenId, toTokenId);
+        assertFungibleReservesFinal(
+            seller.utxos,
+            slush.utxos,
+            fromTokenId,
+            toTokenId,
+        );
         return pairReservesForQuote(
             bookHub?.current() ?? null,
             seller,

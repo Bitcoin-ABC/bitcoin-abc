@@ -12,7 +12,12 @@ import {
     Tx,
 } from 'ecash-lib';
 import { MockChronikClient } from 'mock-chronik-client';
+import request from 'supertest';
+import { createApp } from '../src/app';
+import type { ParsedTradedConfig } from '../src/config/tradedConfig';
 import { POSTAGE_SATS } from '../src/constants';
+import { BookHub } from '../src/ops/bookHub';
+import { bookSnapshot } from '../src/ops/bookSnapshot';
 import {
     actionCleanupSellerToSlush,
     actionFundInventory,
@@ -541,6 +546,8 @@ describe('inventory maintain (MockChronik)', () => {
         mock.broadcastTxs = async (txsHex: string[]) => ({
             txids: txsHex.map((_, i) => i.toString(16).padStart(64, '0')),
         });
+        mock.broadcastAndFinalizeTxs = (txsHex: string[]) =>
+            mock.broadcastTxs(txsHex);
 
         const chronik = mock as unknown as ChronikClient;
         const { seller, slush } = createLpWallets(MNEMONIC, chronik, FEE);
@@ -602,6 +609,8 @@ describe('inventory maintain (MockChronik)', () => {
                 ),
             };
         };
+        mock.broadcastAndFinalizeTxs = (txsHex: string[]) =>
+            mock.broadcastTxs(txsHex);
 
         const chronik = mock as unknown as ChronikClient;
         const { seller, slush } = createLpWallets(MNEMONIC, chronik, FEE);
@@ -671,6 +680,8 @@ describe('inventory maintain (MockChronik)', () => {
                 (i + 50).toString(16).padStart(64, '0'),
             ),
         });
+        mock.broadcastAndFinalizeTxs = (txsHex: string[]) =>
+            mock.broadcastTxs(txsHex);
 
         const chronik = mock as unknown as ChronikClient;
         const { seller, slush } = createLpWallets(MNEMONIC, chronik, FEE);
@@ -726,6 +737,8 @@ describe('inventory maintain (MockChronik)', () => {
                 (i + 100).toString(16).padStart(64, '0'),
             ),
         });
+        mock.broadcastAndFinalizeTxs = (txsHex: string[]) =>
+            mock.broadcastTxs(txsHex);
 
         const chronik = mock as unknown as ChronikClient;
         const { seller, slush } = createLpWallets(MNEMONIC, chronik, FEE);
@@ -783,6 +796,104 @@ describe('inventory maintain (MockChronik)', () => {
         );
     });
 
+    it('quotes after a fund that leaves token change on slush', async () => {
+        const mock = new MockChronikClient();
+        mock.setBlockchainInfo({
+            tipHash: '00'.repeat(32),
+            tipHeight: 800_000,
+        });
+        mock.broadcastTxs = async (txsHex: string[]) => ({
+            txids: txsHex.map(hex => Tx.fromHex(hex).txid()),
+        });
+        mock.broadcastAndFinalizeTxs = (txsHex: string[]) =>
+            mock.broadcastTxs(txsHex);
+
+        const chronik = mock as unknown as ChronikClient;
+        const { seller, slush } = createLpWallets(MNEMONIC, chronik, FEE);
+        const tradedTokens = tokens(
+            traded(TOKEN_A, 100n),
+            traded(TOKEN_B, 100n),
+        );
+        mock.setUtxosByAddress(seller.address, [
+            {
+                outpoint: { txid: '44'.repeat(32), outIdx: 0 },
+                blockHeight: 799_000,
+                isCoinbase: false,
+                sats: DEFAULT_DUST_SATS,
+                isFinal: true,
+                token: {
+                    tokenId: TOKEN_B,
+                    tokenType: ALP_TOKEN_TYPE_STANDARD,
+                    atoms: 100n,
+                    isMintBaton: false,
+                },
+            },
+        ]);
+        mock.setUtxosByAddress(slush.address, [
+            {
+                outpoint: { txid: '22'.repeat(32), outIdx: 0 },
+                blockHeight: 799_000,
+                isCoinbase: false,
+                sats: DEFAULT_DUST_SATS,
+                isFinal: true,
+                token: {
+                    tokenId: TOKEN_A,
+                    tokenType: ALP_TOKEN_TYPE_STANDARD,
+                    atoms: 250n,
+                    isMintBaton: false,
+                },
+            },
+            {
+                outpoint: { txid: '33'.repeat(32), outIdx: 0 },
+                blockHeight: 799_000,
+                isCoinbase: false,
+                sats: 500_000n,
+                isFinal: true,
+            },
+        ]);
+
+        const tradedConfig: ParsedTradedConfig = {
+            port: 0,
+            mnemonic: MNEMONIC,
+            feeAddress: FEE,
+            chronikUrls: ['https://chronik.test'],
+            utxoQtyByToken: new Map([
+                [TOKEN_A, 100],
+                [TOKEN_B, 100],
+            ]),
+            pairs: [{ tokenIdA: TOKEN_A, tokenIdB: TOKEN_B, feePct: 0 }],
+        };
+        const bookHub = new BookHub(() =>
+            bookSnapshot(seller, slush, tradedConfig, tradedTokens),
+        );
+        const result = await maintainInventory({
+            seller,
+            slush,
+            feeAddress: FEE,
+            tradedTokens,
+            onAfterSync: () => bookHub.publish(),
+        });
+
+        assert.strictEqual(result.fundedInventory[TOKEN_A], 2);
+        const change = slush.utxos.find(utxo => utxo.token?.atoms === 50n);
+        assert.ok(change !== undefined);
+        assert.strictEqual(change.isFinal, true);
+
+        const app = createApp({
+            seller,
+            slush,
+            feeAddress: FEE,
+            tradedConfig,
+            tradedTokens,
+            bookHub,
+        });
+        const price = await request(app)
+            .get(`/api/v1/swap/${TOKEN_A}/${TOKEN_B}/price`)
+            .expect(200);
+        assert.strictEqual(price.body.reserves[TOKEN_A], '250');
+        assert.strictEqual(price.body.reserves[TOKEN_B], '100');
+    });
+
     it('defers leftover slush units after the per-token fund-batch cap', async () => {
         const mock = new MockChronikClient();
         mock.setBlockchainInfo({
@@ -794,6 +905,8 @@ describe('inventory maintain (MockChronik)', () => {
                 (i + 200).toString(16).padStart(64, '0'),
             ),
         });
+        mock.broadcastAndFinalizeTxs = (txsHex: string[]) =>
+            mock.broadcastTxs(txsHex);
 
         const chronik = mock as unknown as ChronikClient;
         const { seller, slush } = createLpWallets(MNEMONIC, chronik, FEE);
@@ -854,6 +967,8 @@ describe('inventory maintain (MockChronik)', () => {
                 ),
             };
         };
+        mock.broadcastAndFinalizeTxs = (txsHex: string[]) =>
+            mock.broadcastTxs(txsHex);
 
         const chronik = mock as unknown as ChronikClient;
         const { seller, slush } = createLpWallets(MNEMONIC, chronik, FEE);
@@ -986,6 +1101,8 @@ describe('inventory maintain (MockChronik)', () => {
                 txids: ['11'.repeat(32)],
             };
         };
+        mock.broadcastAndFinalizeTxs = (txsHex: string[]) =>
+            mock.broadcastTxs(txsHex);
 
         await assert.rejects(
             maintainInventory({

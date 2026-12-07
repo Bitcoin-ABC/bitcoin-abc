@@ -28,7 +28,10 @@ import {
     getSwapSuccessfulMessage,
 } from '../ops/telegramMessages';
 import { quoteExactIn } from '../pricing/quotes';
-import { pairPricingReserves } from '../pricing/reserves';
+import {
+    assertFungibleReservesFinal,
+    pairPricingReserves,
+} from '../pricing/reserves';
 import { priceImpactPct } from '../pricing/templates';
 import { assertConfiguredPair } from './quotes';
 import {
@@ -38,6 +41,7 @@ import {
     type SwapRecord,
 } from '../settle/audit';
 import {
+    assertToTokenChangeAtoms,
     extractUserAddress,
     parsePartiallySignedSwap,
     validatePartiallySignedTx,
@@ -503,6 +507,12 @@ export const createSettleRouter = (deps: SettleRouteDeps): Router => {
                     // credited slush. Pricing that pair would use only the
                     // debit. Do not publish that half-applied book.
                     localBook.assertPricingOpen(fromTokenId, toTokenId);
+                    assertFungibleReservesFinal(
+                        seller.utxos,
+                        slush.utxos,
+                        fromTokenId,
+                        toTokenId,
+                    );
                     bookHub?.publish();
 
                     const reserves = pairPricingReserves(
@@ -562,6 +572,11 @@ export const createSettleRouter = (deps: SettleRouteDeps): Router => {
                             `Invalid inventory size for ${toTokenId}: ${atomsPerUtxo}`,
                         );
                     }
+                    assertToTokenChangeAtoms(
+                        swap,
+                        slushScriptHex,
+                        atomsPerUtxo,
+                    );
                     // Exact-size inventory: outs consume whole UTXOs; the
                     // node cannot mint toToken change after the taker
                     // fixed the ALP section.

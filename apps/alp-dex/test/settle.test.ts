@@ -987,7 +987,7 @@ describe('POST /api/v1/swap settle E2E (MockChronik)', () => {
         assert.match(settle.body.error, /atoms mismatch/);
     });
 
-    it('rejects toToken totals that are not a multiple of inventory size', async () => {
+    it('rejects a toToken change that is not the inventory remainder', async () => {
         const template = await request(app)
             .get(`/api/v1/swap/${TOKEN_A}/${TOKEN_B}?from=1.02&feePct=0.02`)
             .expect(200);
@@ -1091,7 +1091,7 @@ describe('POST /api/v1/swap settle E2E (MockChronik)', () => {
                 atoms: receivingTokenAtoms.toString(),
             })
             .expect(400);
-        assert.match(settle.body.error, /multiple of/);
+        assert.match(settle.body.error, /toToken change must be/);
     });
 
     it('logs settle audit on 500 after validation (sync failure)', async () => {
@@ -1276,8 +1276,9 @@ describe('POST /api/v1/swap settle E2E (MockChronik)', () => {
                     : utxo,
             );
             mock.setUtxosByAddress(seller.address, scriptUtxos);
-            const settle = await expectRejectedBeforeSigning(payload, 400);
-            assert.match(settle.body.error, /CP reserves must be positive/);
+            const settle = await expectRejectedBeforeSigning(payload, 503);
+            assert.match(settle.body.error, /not finalized/);
+            assert.strictEqual(audit.logs[0]!.outcome, 'failed');
         });
 
         it('holds a fill that was broadcast but did not finalize', async () => {

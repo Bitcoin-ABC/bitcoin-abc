@@ -114,8 +114,8 @@ const main = async (): Promise<void> => {
                     feeAddress: tradedConfig.feeAddress,
                     tradedTokens,
                     localBook,
-                    // Slush↔seller reshape does not change book sums.
-                    // Publish after Chronik sync only — never after fund.
+                    // Publish the pre-reshape book. Quotes refuse the pair
+                    // until those coins finalize.
                     onAfterSync: () => bookHub.publish(),
                 });
                 logMaintainResult(label, inventory);

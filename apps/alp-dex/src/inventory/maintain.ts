@@ -4,6 +4,7 @@
 
 import { Script } from 'ecash-lib';
 import type { Wallet } from 'ecash-wallet';
+import { SETTLE_FINALIZE_TIMEOUT_SECS } from '../constants';
 import { sumFungibleAtoms } from '../pricing/reserves';
 import type { TradedTokens } from '../tokens/tradedTokens';
 import {
@@ -134,16 +135,76 @@ const acceptBroadcastResult = (
     }
 };
 
-/** Build + broadcast. Spender UTXOs update on `build()`. */
+const fungibleTokenIds = (
+    utxos: ReadonlyArray<{
+        token?: { tokenId: string; isMintBaton: boolean };
+    }>,
+): string[] => {
+    const ids = new Set<string>();
+    for (const utxo of utxos) {
+        const token = utxo.token;
+        if (token === undefined || token.isMintBaton) {
+            continue;
+        }
+        ids.add(token.tokenId);
+    }
+    return [...ids];
+};
+
+/**
+ * `build()` records this wallet's new outputs as unfinalized. Once Chronik
+ * reports the tx final, those coins are final. Leaving the flag stale makes
+ * the next quote refuse the pair until a later sync.
+ */
+const markSpenderOutputsFinal = (spender: Wallet, txids: string[]): void => {
+    const finalized = new Set(txids);
+    for (const utxo of spender.utxos) {
+        if (finalized.has(utxo.outpoint.txid)) {
+            utxo.isFinal = true;
+        }
+    }
+};
+
+/**
+ * Build + broadcast, and wait until the tx is avalanche-final.
+ * Spender UTXOs update on `build()`. A timeout pauses pricing for the
+ * tokens this tx moved so the next quote cannot see only one side.
+ */
 const broadcastInventoryAction = async (
     spender: Wallet,
     action: NonNullable<ReturnType<typeof actionFundPostage>>,
     txids: string[],
     step: string,
+    tokenIds: string[],
+    localBook: LocalBook | undefined,
 ): Promise<void> => {
     const built = spender.action(action).build();
-    const result = await built.broadcast();
-    acceptBroadcastResult(result, txids, step);
+    const result = await built.broadcast({
+        finalizationTimeoutSecs: SETTLE_FINALIZE_TIMEOUT_SECS,
+    });
+    const broadcasted = result.broadcasted ?? [];
+    if (result.success) {
+        markSpenderOutputsFinal(spender, broadcasted);
+    } else if (localBook !== undefined && tokenIds.length > 0) {
+        for (const txid of broadcasted) {
+            localBook.hold({
+                txid,
+                slushUtxos: [],
+                sellerSpent: [],
+                seen: false,
+                heldAtMs: Date.now(),
+                tokenIds,
+            });
+        }
+    }
+    acceptBroadcastResult(
+        {
+            ...result,
+            broadcasted,
+        },
+        txids,
+        step,
+    );
 };
 
 /**
@@ -171,8 +232,8 @@ export const maintainInventory = async (opts: {
     localBook?: LocalBook;
     /**
      * After Chronik+localBook refresh, before slush↔seller reshape.
-     * Publish the live book here — fund/cleanup do not change
-     * seller+slush inventory and must not emit.
+     * Publish that snapshot only. Reshape coins stay out of quotes
+     * until they finalize.
      */
     onAfterSync?: () => void;
 }): Promise<MaintainInventoryResult> => {
@@ -246,6 +307,8 @@ export const maintainInventory = async (opts: {
                     action,
                     txids,
                     'cleanup→slush',
+                    fungibleTokenIds(batch),
+                    localBook,
                 );
                 cleanedToSlush += batch.length;
             }
@@ -276,6 +339,8 @@ export const maintainInventory = async (opts: {
                     action,
                     txids,
                     `fund:${token.tokenTicker}`,
+                    [token.tokenId],
+                    localBook,
                 );
                 minted += unitCount;
                 const nextRemaining = inventoryUnitCount(
@@ -321,7 +386,14 @@ export const maintainInventory = async (opts: {
             const stamps = postageFundBatchCount(postage.length, spendableSats);
             const action = actionFundPostage(stamps, sellerScript);
             if (action !== null) {
-                await broadcastInventoryAction(slush, action, txids, 'postage');
+                await broadcastInventoryAction(
+                    slush,
+                    action,
+                    txids,
+                    'postage',
+                    [],
+                    localBook,
+                );
                 fundedPostage = stamps;
             }
         }
@@ -357,6 +429,8 @@ export const maintainInventory = async (opts: {
                     action,
                     txids,
                     'misc→fee',
+                    fungibleTokenIds(batch),
+                    localBook,
                 );
                 for (const utxo of batch) {
                     if (!classified.belowDust.includes(utxo)) {

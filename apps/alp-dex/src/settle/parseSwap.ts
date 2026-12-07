@@ -428,6 +428,53 @@ export const parsePartiallySignedSwap = (
 };
 
 /**
+ * Atoms of to-token that must come back to slush so the buyer output
+ * plus that change spends whole inventory coins and nothing more.
+ */
+export const toTokenChangeAtoms = (
+    atomsTo: bigint,
+    atomsPerUtxo: bigint,
+): bigint => {
+    if (atomsPerUtxo <= 0n) {
+        throw new ValidationError(
+            `Inventory size must be positive (got ${atomsPerUtxo})`,
+        );
+    }
+    if (atomsTo <= 0n) {
+        throw new ValidationError(`atomsTo must be positive (got ${atomsTo})`);
+    }
+    const remainder = atomsTo % atomsPerUtxo;
+    return remainder === 0n ? 0n : atomsPerUtxo - remainder;
+};
+
+/**
+ * The optional to-token output to slush is only the leftover of one
+ * inventory coin. A larger change would attach the seller's pile.
+ */
+export const assertToTokenChangeAtoms = (
+    parsedSwap: ParsedPartiallySignedSwap,
+    slushScriptHex: string,
+    atomsPerUtxo: bigint,
+): void => {
+    const expected = toTokenChangeAtoms(parsedSwap.atomsTo, atomsPerUtxo);
+    let got = 0n;
+    for (const output of parsedSwap.outputs) {
+        if (
+            output.tokenId !== parsedSwap.toTokenId ||
+            output.script !== slushScriptHex
+        ) {
+            continue;
+        }
+        got += output.atoms;
+    }
+    if (got !== expected) {
+        throw new ValidationError(
+            `toToken change must be ${expected} atoms (got ${got})`,
+        );
+    }
+};
+
+/**
  * Validate parsed swap schema, maker/platform fees, and exact CP output.
  *
  * @throws {ValidationError} on any validation failure

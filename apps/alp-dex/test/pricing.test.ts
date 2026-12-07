@@ -16,7 +16,9 @@ import {
     spotToPerWholeFrom,
 } from '../src/pricing/quotes';
 import { exactInTemplate, priceImpactPct } from '../src/pricing/templates';
+import { HttpError } from '../src/methods/errors';
 import {
+    assertFungibleReservesFinal,
     pairPricingReserves,
     pricingReserveAtoms,
     sumFungibleAtoms,
@@ -133,6 +135,24 @@ describe('pricing reserves', () => {
             },
         ];
         assert.strictEqual(pricingReserveAtoms(unfinalized, [], TOKEN_A), 0n);
+        assert.throws(
+            () =>
+                assertFungibleReservesFinal(
+                    unfinalized,
+                    seller,
+                    TOKEN_A,
+                    TOKEN_B,
+                ),
+            (err: unknown) => {
+                assert.ok(err instanceof HttpError);
+                assert.strictEqual(err.status, 503);
+                assert.match(err.message, /not finalized/);
+                return true;
+            },
+        );
+        assert.doesNotThrow(() =>
+            assertFungibleReservesFinal(seller, slush, TOKEN_A, TOKEN_B),
+        );
         const pair = pairPricingReserves(seller, slush, TOKEN_A, TOKEN_B);
         assert.strictEqual(pair.reserveIn, 13n);
         assert.strictEqual(pair.reserveOut, 0n);

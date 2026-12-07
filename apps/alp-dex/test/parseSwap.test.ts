@@ -16,7 +16,9 @@ import {
 import { ValidationError } from '../src/methods/errors';
 import {
     assertMakerFeeAtoms,
+    assertToTokenChangeAtoms,
     parsePartiallySignedSwap,
+    toTokenChangeAtoms,
     type ParsedPartiallySignedSwap,
     validatePartiallySignedTx,
 } from '../src/settle/parseSwap';
@@ -278,6 +280,53 @@ describe('validatePartiallySignedTx', () => {
                 sellerScriptHex,
                 expectedToAtoms: 4_997n,
                 makerFeePct: 0.02,
+            },
+        );
+    });
+});
+
+describe('toToken change atoms', () => {
+    const swap = (
+        atomsTo: bigint,
+        changeAtoms?: bigint,
+    ): ParsedPartiallySignedSwap => ({
+        outputs:
+            changeAtoms === undefined
+                ? []
+                : [
+                      {
+                          tokenId: TOKEN_B,
+                          atoms: changeAtoms,
+                          script: slushScriptHex,
+                      },
+                  ],
+        fromTokenId: TOKEN_A,
+        toTokenId: TOKEN_B,
+        feeInFromAtoms: 0n,
+        platformFeeInFromAtoms: 0n,
+        atomsFrom: 1n,
+        atomsTo,
+        effectiveRate: 1,
+    });
+
+    it('is the leftover of one inventory coin', () => {
+        assert.strictEqual(toTokenChangeAtoms(10n, 10n), 0n);
+        assert.strictEqual(toTokenChangeAtoms(4n, 10n), 6n);
+        assert.doesNotThrow(() =>
+            assertToTokenChangeAtoms(swap(4n, 6n), slushScriptHex, 10n),
+        );
+        assert.doesNotThrow(() =>
+            assertToTokenChangeAtoms(swap(10n), slushScriptHex, 10n),
+        );
+    });
+
+    it('rejects a change that sweeps extra inventory coins', () => {
+        assert.throws(
+            () => assertToTokenChangeAtoms(swap(1n, 29n), slushScriptHex, 10n),
+            (err: unknown) => {
+                assert.ok(err instanceof ValidationError);
+                assert.match(err.message, /must be 9 atoms/);
+                return true;
             },
         );
     });
