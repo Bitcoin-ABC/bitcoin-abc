@@ -1814,44 +1814,51 @@ impl ChronikElectrumRPCBlockchainEndpoint {
                             continue;
                         }
 
-                        let indexer = indexer_clone.read().await;
-                        let blocks: chronik_indexer::query::QueryBlocks<'_> =
-                            indexer.blocks(&node_clone);
+                        let header = {
+                            let indexer = indexer_clone.read().await;
+                            let blocks: chronik_indexer::query::QueryBlocks<
+                                '_,
+                            > = indexer.blocks(&node_clone);
 
-                        let height = if block_msg.msg_type
-                            == BlockMsgType::Disconnected
-                        {
-                            // Send the tip, so upon disconnection it's the
-                            // previous block
-                            block_msg.height - 1
-                        } else {
-                            block_msg.height
-                        };
+                            let height = if block_msg.msg_type
+                                == BlockMsgType::Disconnected
+                            {
+                                // Send the tip, so upon disconnection
+                                // it's the previous block
+                                block_msg.height - 1
+                            } else {
+                                block_msg.height
+                            };
 
-                        match header_hex_from_height(&blocks, height).await {
-                            Err(err) => {
-                                log_chronik!("{err}\n");
-                                // Under deep reorg conditions, the header
-                                // might be missing. In this case we simply
-                                // skip sending it so only the actual tip will
-                                // be sent.
-                                continue;
-                            }
-                            Ok(header_hex) => {
-                                if sub
-                                    .notify(json!([{
-                                                "height": height,
-                                                "hex": header_hex,
-                                    }]))
-                                    .await
-                                    .is_err()
-                                {
-                                    // Don't log, it's likely a client
-                                    // unsubscription or disconnection
-                                    break;
+                            match header_hex_from_height(&blocks, height).await
+                            {
+                                Err(err) => {
+                                    log_chronik!("{err}\n");
+                                    // Under deep reorg conditions, the
+                                    // header might be missing. In this
+                                    // case we simply skip sending it so
+                                    // only the actual tip will be sent.
+                                    None
                                 }
+                                Ok(header_hex) => Some((height, header_hex)),
                             }
                         };
+                        let Some((height, header_hex)) = header else {
+                            continue;
+                        };
+
+                        if sub
+                            .notify(json!([{
+                                        "height": height,
+                                        "hex": header_hex,
+                            }]))
+                            .await
+                            .is_err()
+                        {
+                            // Don't log, it's likely a client
+                            // unsubscription or disconnection
+                            break;
+                        }
                     }
 
                     log_chronik!("Unsubscription from electrum headers\n");
@@ -2007,14 +2014,16 @@ impl ChronikElectrumRPCBlockchainEndpoint {
                                 Err(RecvError::Closed) => break,
                             }
 
-                            let indexer = indexer_clone.read().await;
-                            let txs = indexer.txs(&node_clone);
-                            let height = txs.tx_by_id(txid).ok().map(|tx| {
-                                if let Some(block) = tx.block {
-                                    return block.height;
-                                }
-                                0
-                            });
+                            let height = {
+                                let indexer = indexer_clone.read().await;
+                                let txs = indexer.txs(&node_clone);
+                                txs.tx_by_id(txid).ok().map(|tx| {
+                                    if let Some(block) = tx.block {
+                                        return block.height;
+                                    }
+                                    0
+                                })
+                            };
 
                             if sub
                                 .notify(json!([txid_hex, height,]))
