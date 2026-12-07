@@ -3149,8 +3149,22 @@ impl ChronikElectrumRPCBlockchainEndpoint {
             .blockchain_info()
             .map_err(|_| RPCError::InternalError)?
             .tip_height;
+        if tip_height < 0 {
+            return Err(RPCError::CustomError(
+                2,
+                "Block not found".to_string(),
+            ));
+        }
 
-        self.header_get(json!([tip_height.to_string()])).await
+        let proto_header = blocks
+            .header(tip_height.to_string(), 0)
+            .await
+            .map_err(|_| RPCError::InternalError)?;
+
+        Ok(json!({
+            "height": tip_height,
+            "hex": hex::encode(proto_header.raw_header),
+        }))
     }
 
     #[rpc_method(name = "utxo.get_info")]
