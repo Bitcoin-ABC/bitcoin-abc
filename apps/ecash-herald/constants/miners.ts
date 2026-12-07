@@ -356,6 +356,14 @@ const miners: Miners = {
                 coinbaseHexFragment: '446f63746f724d696e6572', // ascii DoctorMiner
             },
         ],
+        [
+            // Stable pool payout on 978899 (...pkrl).
+            '76a9144f88a2554095f78f1508e492adc5fcbf60bcd40088ac',
+            {
+                miner: 'MergedHash.com',
+                coinbaseHexFragment: '2f4d6572676564486173682e636f6d2f', // ascii /MergedHash.com/
+            },
+        ],
     ],
 };
 

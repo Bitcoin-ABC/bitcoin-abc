@@ -169,6 +169,7 @@ pub fn render_miner(coinbase_data: &[u8]) -> askama::Result<String> {
         "MINERS Pools",
         "HASH IT",
         "DoctorMiner",
+        "MergedHash.com",
         // Jackpool is not identifiable by a substring in the coinbase data.
     ];
 
@@ -693,6 +694,17 @@ mod tests {
         assert_eq!(
             render_miner(doctorminer_coinbase_hex).unwrap(),
             "DoctorMiner"
+        );
+
+        // MergedHash.com 978899
+        let mergedhash_coinbase_hex = b"\x03\xd3\xef\x0e\xfa\xbemm\x14\x08l\
+            \xa7\x95\xd8\xf6\xfc\xc3\x30\xa5\x0a\xb5\x93\xa1\x15\x88\x26\xfa\
+            \x46\xd3\x00\xcf\x41\x2c\x80\xff\xb7\xb4\xef\x2a\x62\x80\x00\x00\
+            \x00\x00\x00\x00\x00/MergedHash.com/\x98\x8f\x7f\x5b\x02\x00\x00\
+            \x00\x00\x00\x00\x00";
+        assert_eq!(
+            render_miner(mergedhash_coinbase_hex).unwrap(),
+            "MergedHash.com"
         );
 
         // Unknown miner
