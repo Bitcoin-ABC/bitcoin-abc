@@ -42,7 +42,7 @@ use karyon_jsonrpc::{
     error::RPCError,
     message, rpc_impl, rpc_method, rpc_pubsub_impl,
     server::{
-        channel::{Channel, NewNotification},
+        channel::{Channel, NewNotification, Subscription},
         ServerBuilder,
     },
 };
@@ -1584,6 +1584,30 @@ fn address_to_scripthash(address: &String) -> Result<Sha256, RPCError> {
     Ok(Sha256::digest(cash_address.to_script()))
 }
 
+/// Send a subscription notification, unless the subscription is cancelled
+/// (unsubscription or disconnection) or Chronik shuts down first.
+///
+/// `notify` waits for room in the connection's bounded notification queue,
+/// which only drains as fast as the client reads from its socket. Racing it
+/// against the cancellation signals makes sure the notification task can
+/// always exit promptly.
+///
+/// Returns `false` if the notification task should exit.
+async fn notify_unless_cancelled(
+    sub: &Subscription,
+    params: Value,
+    cancel_rx: &mut oneshot::Receiver<()>,
+    shutdown_rx: &watch::Receiver<bool>,
+) -> bool {
+    tokio::select! {
+        // On error, don't log: it's likely a client unsubscription or
+        // disconnection
+        result = sub.notify(params) => result.is_ok(),
+        _ = cancel_rx => false,
+        _ = wait_until_cancelled(shutdown_rx.clone()) => false,
+    }
+}
+
 impl ChronikElectrumRPCBlockchainEndpoint {
     async fn scripthash_or_address_suscribe(
         &self,
@@ -1681,16 +1705,14 @@ impl ChronikElectrumRPCBlockchainEndpoint {
                                 }
                                 last_status = status.clone();
 
-                                if sub
-                                    .notify(json!([
-                                        formatted_subscription,
-                                        status,
-                                    ]))
-                                    .await
-                                    .is_err()
+                                if !notify_unless_cancelled(
+                                    &sub,
+                                    json!([formatted_subscription, status]),
+                                    &mut cancel_rx,
+                                    &shutdown_rx,
+                                )
+                                .await
                                 {
-                                    // Don't log, it's likely a client
-                                    // unsubscription or disconnection
                                     break;
                                 }
                             }
@@ -1847,16 +1869,17 @@ impl ChronikElectrumRPCBlockchainEndpoint {
                             continue;
                         };
 
-                        if sub
-                            .notify(json!([{
-                                        "height": height,
-                                        "hex": header_hex,
-                            }]))
-                            .await
-                            .is_err()
+                        if !notify_unless_cancelled(
+                            &sub,
+                            json!([{
+                                "height": height,
+                                "hex": header_hex,
+                            }]),
+                            &mut cancel_rx,
+                            &shutdown_rx,
+                        )
+                        .await
                         {
-                            // Don't log, it's likely a client
-                            // unsubscription or disconnection
                             break;
                         }
                     }
@@ -2025,13 +2048,14 @@ impl ChronikElectrumRPCBlockchainEndpoint {
                                 })
                             };
 
-                            if sub
-                                .notify(json!([txid_hex, height,]))
-                                .await
-                                .is_err()
+                            if !notify_unless_cancelled(
+                                &sub,
+                                json!([txid_hex, height]),
+                                &mut cancel_rx,
+                                &shutdown_rx,
+                            )
+                            .await
                             {
-                                // Don't log, it's likely a client
-                                // unsubscription or disconnection
                                 break;
                             }
                         }
