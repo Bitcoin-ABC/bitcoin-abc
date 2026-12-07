@@ -35,7 +35,9 @@ ALP_LOKAD_ID = b"SLP2"
 class WalletData:
     """Track UTXOs that look like ALP tokens in a wallet"""
 
-    STORAGE_VERSION = "1"
+    STORAGE_VERSION = "2"
+    """Version 1 did not update the outputs of a transaction when it was added again,
+    so it can miss some token outputs and must be rebuilt."""
 
     def __init__(self, wallet) -> None:
         self.wallet = wallet
@@ -48,7 +50,7 @@ class WalletData:
 
     def load(self) -> None:
         alp = self.storage.get("alp")
-        if alp is None:
+        if alp is None or alp.get("version") != self.STORAGE_VERSION:
             self.needs_rebuild = True
             return
 
@@ -57,6 +59,7 @@ class WalletData:
     def rebuild(self) -> None:
         """Scan the entire wallet for ALP outputs."""
         with self.wallet.lock:
+            self.clear()
             for txid, tx in self.wallet.transactions.items():
                 # we take a copy of the transaction to prevent storing deserialized tx
                 # in wallet.transactions dict (memory optimization)
@@ -64,11 +67,11 @@ class WalletData:
         self.needs_rebuild = False
 
     def add_tx(self, txid: str, tx: Transaction) -> None:
-        if txid in self.outpoints:
-            # We already processed this transaction. There is no way it has changed
-            # since last time. If we ever want to rescan the entire wallet for any
-            # reason, it can be done by calling `clear()` then `rebuild()`.
-            return
+        """Record the outputs of the transaction that belong to the wallet.
+
+        The wallet adds a transaction again when the address of one of its outputs
+        becomes part of the wallet (e.g. beyond the gap limit, or imported later), so
+        the outputs are recomputed each time."""
         outputs = tx.outputs()
         so = outputs and outputs[0].destination
 
@@ -85,14 +88,17 @@ class WalletData:
 
         # TODO: properly validate the script. For now we just assume that all outputs
         #     in this tx are probably ALP tokens.
-        for i, outp in enumerate(outputs[1:]):
-            addr = outp.destination
-            if not isinstance(addr, Address) or not self.wallet.is_mine(addr):
-                # ignore txo's for addresses that are not "mine", or that are not TYPE_ADDRESS
-                continue
-            if txid not in self.outpoints:
-                self.outpoints[txid] = []
-            self.outpoints[txid].append(i + 1)
+        outpoints = [
+            i
+            for i, outp in enumerate(outputs)
+            if i > 0
+            and isinstance(outp.destination, Address)
+            and self.wallet.is_mine(outp.destination)
+        ]
+        if outpoints:
+            self.outpoints[txid] = outpoints
+        else:
+            self.outpoints.pop(txid, None)
 
     def rm_tx(self, txid: str) -> None:
         self.outpoints.pop(txid, None)
