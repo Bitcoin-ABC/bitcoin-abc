@@ -42,6 +42,44 @@ use crate::{
 // Can wait at most for 2 minutes for finalization
 const MAX_TIMEOUT_FINALIZATION_SECS: u64 = 120;
 
+/// RAII guard so coins loaded into `pcoinsTip` via `lookup_spent_coins` are
+/// always uncached if token checks fail (mirrors mempool PreChecks behavior).
+struct UncacheCoinsGuard<'a> {
+    node: &'a Node,
+    coins: Vec<ffi::OutPoint>,
+    armed: bool,
+}
+
+impl<'a> UncacheCoinsGuard<'a> {
+    fn new(node: &'a Node) -> Self {
+        Self {
+            node,
+            coins: Vec::new(),
+            armed: true,
+        }
+    }
+
+    fn extend(&mut self, coins: Vec<ffi::OutPoint>) {
+        self.coins.extend(coins);
+    }
+
+    /// Success path: hand coins to the caller; do not uncache on Drop.
+    fn disarm(mut self) -> Vec<ffi::OutPoint> {
+        self.armed = false;
+        std::mem::take(&mut self.coins)
+    }
+}
+
+impl Drop for UncacheCoinsGuard<'_> {
+    fn drop(&mut self) {
+        if !self.armed || self.coins.is_empty() {
+            return;
+        }
+        // Best-effort: failing to uncache must not panic during Drop.
+        let _ = self.node.bridge.uncache_coins(&self.coins);
+    }
+}
+
 /// Struct for broadcasting txs on the network
 #[derive(Debug)]
 pub struct QueryBroadcast<'a> {
@@ -150,7 +188,7 @@ impl QueryBroadcast<'_> {
 
     fn do_token_checks(&self, raw_txs: &[Bytes]) -> Result<Vec<ffi::OutPoint>> {
         let mut token_errors = Vec::new();
-        let mut coins_to_uncache = Vec::new();
+        let mut coins_to_uncache = UncacheCoinsGuard::new(self.node);
         let mut batch_txids = BTreeSet::new();
         let mut batch_txs = HashMap::new();
         for mut raw_tx in raw_txs.iter().cloned() {
@@ -214,7 +252,7 @@ impl QueryBroadcast<'_> {
         if !token_errors.is_empty() {
             return Err(TokenError(error_msg).into());
         }
-        Ok(coins_to_uncache)
+        Ok(coins_to_uncache.disarm())
     }
 
     /// Parse the tx and load the chain data a preview needs.
