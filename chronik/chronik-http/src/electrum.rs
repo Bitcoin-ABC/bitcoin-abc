@@ -29,7 +29,7 @@ use chronik_indexer::{
     merkle::merkle_root_and_branch,
     query::{
         QueryBlockError, QueryBlocks, QueryGroupHistory,
-        QueryGroupHistoryError, QueryGroupUtxosError,
+        QueryGroupHistoryError, QueryGroupUtxosError, QueryTxError,
     },
     subs::BlockMsgType,
     subs_group::TxMsgType,
@@ -2817,9 +2817,17 @@ impl ChronikElectrumRPCBlockchainEndpoint {
             indexer.decompress_script_fn,
         ) {
             Ok(script) => script,
-            Err(_) => return Ok(json!([])),
+            Err(err) => match err.downcast::<QueryGroupUtxosError>() {
+                // Unknown script, so it has no UTXO
+                Ok(QueryGroupUtxosError::ScriptHashNotFound(_)) => {
+                    return Ok(json!([]))
+                }
+                _ => return Err(RPCError::InternalError),
+            },
         };
-        let utxos = script_utxos.utxos(&script).ok().unwrap_or_default();
+        let utxos = script_utxos
+            .utxos(&script)
+            .map_err(|_| RPCError::InternalError)?;
 
         let mut json_utxos: Vec<Value> = vec![];
         for utxo in utxos.iter() {
@@ -3169,8 +3177,11 @@ impl ChronikElectrumRPCBlockchainEndpoint {
         let txs = indexer.txs(&self.node);
         let tx = match txs.tx_by_id(txid) {
             Ok(tx) => tx,
-            // The txid doesn't exist
-            Err(_) => return Ok(Value::Null),
+            Err(err) => match err.downcast::<QueryTxError>() {
+                // The txid doesn't exist
+                Ok(QueryTxError::TxNotFound(_)) => return Ok(Value::Null),
+                _ => return Err(RPCError::InternalError),
+            },
         };
 
         if out_n >= tx.outputs.len() {
