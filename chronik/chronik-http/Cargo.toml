@@ -88,6 +88,9 @@ versions = "6.2"
 # Root certificates for use with rustls
 webpki-roots = "1.0.1"
 
+# Stream utilities (StreamMap + BroadcastStream for WS subscriptions)
+tokio-stream = { version = "0.1", default-features = false, features = ["sync"] }
+
 # Async runtime
 [dependencies.tokio]
 version = "1.25"

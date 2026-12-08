@@ -4,7 +4,7 @@
 
 //! Module for [`handle_subscribe_socket`].
 
-use std::{collections::HashMap, net::IpAddr, time::Duration};
+use std::{net::IpAddr, time::Duration};
 
 use abc_rust_error::Result;
 use axum::extract::ws::{self, WebSocket};
@@ -18,10 +18,10 @@ use chronik_indexer::{
 use chronik_plugin::data::PluginGroup;
 use chronik_proto::proto;
 use chronik_util::log_chronik;
-use futures::future::select_all;
 use prost::Message;
 use thiserror::Error;
 use tokio::sync::broadcast;
+use tokio_stream::{wrappers::BroadcastStream, StreamExt, StreamMap};
 
 use crate::{
     error::report_status_error,
@@ -98,11 +98,11 @@ enum WsSubType {
 
 type SubRecvBlocks = Option<broadcast::Receiver<BlockMsg>>;
 type SubRecvTxs = Option<broadcast::Receiver<TxMsg>>;
-type SubRecvTxIds = HashMap<TxId, broadcast::Receiver<TxMsg>>;
-type SubRecvScripts = HashMap<ScriptVariant, broadcast::Receiver<TxMsg>>;
-type SubRecvTokenId = HashMap<TokenId, broadcast::Receiver<TxMsg>>;
-type SubRecvLokadId = HashMap<LokadId, broadcast::Receiver<TxMsg>>;
-type SubRecvPluginGroups = HashMap<PluginGroup, broadcast::Receiver<TxMsg>>;
+type SubRecvTxIds = StreamMap<TxId, BroadcastStream<TxMsg>>;
+type SubRecvScripts = StreamMap<ScriptVariant, BroadcastStream<TxMsg>>;
+type SubRecvTokenId = StreamMap<TokenId, BroadcastStream<TxMsg>>;
+type SubRecvLokadId = StreamMap<LokadId, BroadcastStream<TxMsg>>;
+type SubRecvPluginGroups = StreamMap<PluginGroup, BroadcastStream<TxMsg>>;
 
 struct SubRecv {
     blocks: SubRecvBlocks,
@@ -151,78 +151,30 @@ impl SubRecv {
     }
 
     async fn recv_txids(txids: &mut SubRecvTxIds) -> Result<WsAction> {
-        if txids.is_empty() {
-            futures::future::pending().await
-        } else {
-            let txids_receivers = select_all(
-                txids.values_mut().map(|receiver| Box::pin(receiver.recv())),
-            );
-            let (tx_msg, _, _) = txids_receivers.await;
-            sub_tx_msg_action(tx_msg)
-        }
+        recv_tx_stream_map(txids).await
     }
 
     #[allow(clippy::mutable_key_type)]
     async fn recv_scripts(scripts: &mut SubRecvScripts) -> Result<WsAction> {
-        if scripts.is_empty() {
-            futures::future::pending().await
-        } else {
-            let script_receivers = select_all(
-                scripts
-                    .values_mut()
-                    .map(|receiver| Box::pin(receiver.recv())),
-            );
-            let (tx_msg, _, _) = script_receivers.await;
-            sub_tx_msg_action(tx_msg)
-        }
+        recv_tx_stream_map(scripts).await
     }
 
     async fn recv_token_ids(
         token_ids: &mut SubRecvTokenId,
     ) -> Result<WsAction> {
-        if token_ids.is_empty() {
-            futures::future::pending().await
-        } else {
-            let token_ids_receivers = select_all(
-                token_ids
-                    .values_mut()
-                    .map(|receiver| Box::pin(receiver.recv())),
-            );
-            let (tx_msg, _, _) = token_ids_receivers.await;
-            sub_tx_msg_action(tx_msg)
-        }
+        recv_tx_stream_map(token_ids).await
     }
 
     async fn recv_lokad_ids(
         lokad_ids: &mut SubRecvLokadId,
     ) -> Result<WsAction> {
-        if lokad_ids.is_empty() {
-            futures::future::pending().await
-        } else {
-            let lokad_ids_receivers = select_all(
-                lokad_ids
-                    .values_mut()
-                    .map(|receiver| Box::pin(receiver.recv())),
-            );
-            let (tx_msg, _, _) = lokad_ids_receivers.await;
-            sub_tx_msg_action(tx_msg)
-        }
+        recv_tx_stream_map(lokad_ids).await
     }
 
     async fn recv_plugin(
         plugin_groups: &mut SubRecvPluginGroups,
     ) -> Result<WsAction> {
-        if plugin_groups.is_empty() {
-            futures::future::pending().await
-        } else {
-            let plugin_groups_receivers = select_all(
-                plugin_groups
-                    .values_mut()
-                    .map(|receiver| Box::pin(receiver.recv())),
-            );
-            let (tx_msg, _, _) = plugin_groups_receivers.await;
-            sub_tx_msg_action(tx_msg)
-        }
+        recv_tx_stream_map(plugin_groups).await
     }
 
     async fn schedule_ping(ws_ping_interval: Duration) -> Result<WsAction> {
@@ -280,7 +232,7 @@ impl SubRecv {
                     log_chronik!("WS subscribe to txid {txid}\n");
                     self.acquire_sub()?;
                     let recv = subs.subs_txid_mut().subscribe_to_member(&txid);
-                    self.txids.insert(txid, recv);
+                    self.txids.insert(txid, BroadcastStream::new(recv));
                 }
             }
             WsSubType::Script(script_variant) => {
@@ -304,7 +256,8 @@ impl SubRecv {
                     self.acquire_sub()?;
                     let recv =
                         subs.subs_script_mut().subscribe_to_member(&&script);
-                    self.scripts.insert(script_variant, recv);
+                    self.scripts
+                        .insert(script_variant, BroadcastStream::new(recv));
                 }
             }
             WsSubType::TokenId(token_id) => {
@@ -319,7 +272,7 @@ impl SubRecv {
                     self.acquire_sub()?;
                     let recv =
                         subs.subs_token_id_mut().subscribe_to_member(&token_id);
-                    self.token_ids.insert(token_id, recv);
+                    self.token_ids.insert(token_id, BroadcastStream::new(recv));
                 }
             }
             WsSubType::LokadId(lokad_id) => {
@@ -340,7 +293,7 @@ impl SubRecv {
                     self.acquire_sub()?;
                     let recv =
                         subs.subs_lokad_id_mut().subscribe_to_member(&lokad_id);
-                    self.lokad_ids.insert(lokad_id, recv);
+                    self.lokad_ids.insert(lokad_id, BroadcastStream::new(recv));
                 }
             }
             WsSubType::PluginGroup(plugin_name, group) => {
@@ -382,7 +335,8 @@ impl SubRecv {
                     let recv = subs
                         .subs_plugin_mut()
                         .subscribe_to_member(&member.ser());
-                    self.plugin_groups.insert(plugin_group, recv);
+                    self.plugin_groups
+                        .insert(plugin_group, BroadcastStream::new(recv));
                 }
             }
         }
@@ -416,25 +370,35 @@ impl SubRecv {
         }
         let indexer = indexer.read().await;
         let mut subs = indexer.subs().write().await;
-        for (txid, receiver) in self.txids {
-            std::mem::drop(receiver);
-            subs.subs_txid_mut().unsubscribe_from_member(&txid);
+        let txids = std::mem::take(&mut self.txids);
+        let txid_keys: Vec<_> = txids.keys().cloned().collect();
+        drop(txids);
+        for txid in &txid_keys {
+            subs.subs_txid_mut().unsubscribe_from_member(txid);
         }
-        for (script_variant, receiver) in self.scripts {
-            std::mem::drop(receiver);
+        let scripts = std::mem::take(&mut self.scripts);
+        let script_keys: Vec<_> = scripts.keys().cloned().collect();
+        drop(scripts);
+        for script_variant in &script_keys {
             subs.subs_script_mut()
                 .unsubscribe_from_member(&&script_variant.to_script());
         }
-        for (token_id, receiver) in self.token_ids {
-            std::mem::drop(receiver);
-            subs.subs_token_id_mut().unsubscribe_from_member(&token_id);
+        let token_ids = std::mem::take(&mut self.token_ids);
+        let token_id_keys: Vec<_> = token_ids.keys().cloned().collect();
+        drop(token_ids);
+        for token_id in &token_id_keys {
+            subs.subs_token_id_mut().unsubscribe_from_member(token_id);
         }
-        for (lokad_id, receiver) in self.lokad_ids {
-            std::mem::drop(receiver);
-            subs.subs_lokad_id_mut().unsubscribe_from_member(&lokad_id);
+        let lokad_ids = std::mem::take(&mut self.lokad_ids);
+        let lokad_id_keys: Vec<_> = lokad_ids.keys().cloned().collect();
+        drop(lokad_ids);
+        for lokad_id in &lokad_id_keys {
+            subs.subs_lokad_id_mut().unsubscribe_from_member(lokad_id);
         }
-        for (plugin_group, receiver) in self.plugin_groups {
-            std::mem::drop(receiver);
+        let plugin_groups = std::mem::take(&mut self.plugin_groups);
+        let plugin_group_keys: Vec<_> = plugin_groups.keys().cloned().collect();
+        drop(plugin_groups);
+        for plugin_group in &plugin_group_keys {
             let member = PluginMember {
                 plugin_idx: plugin_group.plugin_idx,
                 group: &plugin_group.group,
@@ -442,6 +406,21 @@ impl SubRecv {
             subs.subs_plugin_mut()
                 .unsubscribe_from_member(&member.ser());
         }
+    }
+}
+
+/// Poll a persistent [`StreamMap`] of broadcast subscription streams.
+async fn recv_tx_stream_map<K: Clone + Unpin>(
+    streams: &mut StreamMap<K, BroadcastStream<TxMsg>>,
+) -> Result<WsAction> {
+    if streams.is_empty() {
+        return futures::future::pending().await;
+    }
+    match streams.next().await {
+        Some((_key, Ok(msg))) => sub_tx_msg_action(Ok(msg)),
+        // Stream error: same as broadcast RecvError → ignore
+        Some((_key, Err(_))) => Ok(WsAction::Nothing),
+        None => futures::future::pending().await,
     }
 }
 
