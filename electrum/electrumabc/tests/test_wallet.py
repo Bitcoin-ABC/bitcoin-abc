@@ -308,6 +308,16 @@ class TestAddrBalanceCache(WalletTestCase):
         self.assertEqual((0, 7000, 0), w.get_addr_balance(addr))
 
 
+class TestDummyAddress(unittest.TestCase):
+    def test_dummy_address_has_largest_standard_output_script(self):
+        """The fee estimated before the actual destination is known must not be
+        lower than the fee for any standard destination"""
+        dummy_script = AbstractWallet.dummy_address().to_script()
+        for address_type in (Address.Type.P2PKH, Address.Type.P2SH):
+            address = Address(b"\x42" * 20, address_type)
+            self.assertGreaterEqual(len(dummy_script), len(address.to_script()))
+
+
 WIF1 = "Kwr371tjA9u2rFSMZjTNun2PXXP3WPZu2afRHTcta6KxEUdm1vEw"
 PRIVKEY1 = b"\x12\xb0\x04\xff\xf7\xf4\xb6\x9e\xf8e\x0ev\x7f\x18\xf1\x1e\xde\x15\x81H\xb4%f\x07#\xb9\xf9\xa6na\xf7G"
 PUBKEY1 = "030b4c866585dd868a9d62348a9cd008d6a312937048fff31670e7e920cfc7a744"

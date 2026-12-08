@@ -58,7 +58,7 @@ from .bip32 import xpub_type
 from .bitcoin import ScriptType
 from .constants import XEC
 from .contacts import Contacts
-from .crypto import Hash
+from .crypto import Hash, hash_160
 from .ecc import ECPrivkey, SignatureType
 from .i18n import _, ngettext
 from .keystore import (
@@ -1163,8 +1163,19 @@ class AbstractWallet(PrintError, SPVDelegate):
     def has_seed(self) -> bool:
         pass
 
-    def dummy_address(self) -> Address:
-        return self.get_receiving_addresses()[0]
+    @staticmethod
+    def dummy_address() -> Address:
+        """Placeholder destination used to estimate the fee before the actual
+        destination is known.
+
+        This is a P2PKH address because it is the largest standard output type,
+        so the estimated fee does not increase once the actual destination is
+        known. The hash is derived from a purpose string rather than being all
+        zeros, so it cannot be mistaken for the well-known burn address. Nobody
+        knows the private key for this address, so it must never be used as the
+        destination of an actual transaction.
+        """
+        return Address.from_P2PKH_hash(hash_160(b"Electrum ABC fee estimation"))
 
     def get_addresses(self) -> list[Address]:
         return self.get_receiving_addresses() + self.get_change_addresses()
