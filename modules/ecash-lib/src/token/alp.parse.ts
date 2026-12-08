@@ -16,6 +16,7 @@ import {
     BURN_STR,
     GENESIS_STR,
     GenesisInfo,
+    MAX_DECIMALS,
     MINT_STR,
     SEND_STR,
     TOKEN_ID_NUM_BYTES,
@@ -145,6 +146,9 @@ function readGenesis(bytes: Bytes, tokenType: AlpTokenType_Number): AlpGenesis {
     const data = readVarBytes(bytes, 'data');
     const authPubkey = readVarBytes(bytes, 'authPubkey');
     const decimals = readU8(bytes, 'decimals');
+    if (decimals > MAX_DECIMALS) {
+        throw new Error(`decimals must be at most ${MAX_DECIMALS}`);
+    }
     const mintData = readMintData(bytes);
     ensureEnd(bytes, 'GENESIS');
     return {

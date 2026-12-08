@@ -105,6 +105,12 @@ describe('ALP', () => {
             expect(() => parseAlpBytes([...prefix, 0, 0, 0, 0, 1, 0])).to.throw(
                 'Missing decimals',
             );
+            expect(() =>
+                parseAlpBytes([...prefix, 0, 0, 0, 0, 0, 10]),
+            ).to.throw('decimals must be at most 9');
+            expect(() =>
+                parseAlpBytes([...prefix, 0, 0, 0, 0, 0, 255]),
+            ).to.throw('decimals must be at most 9');
             expect(() => parseAlpBytes([...prefix, 0, 0, 0, 0, 0, 0])).to.throw(
                 'Missing atomsArray',
             );
@@ -121,6 +127,52 @@ describe('ALP', () => {
             expect(() =>
                 parseAlpBytes([...prefix, 0, 0, 0, 0, 0, 0, 0]),
             ).to.throw('Missing numBatons');
+        }
+    });
+    it('ALP parse GENESIS decimals must be at most 9', () => {
+        // Mirrors chronik bitcoinsuite-slp alp::parse::parse_genesis
+        for (const tokenType of KNOWN_ALP_TOKEN_TYPES) {
+            const makeGenesis = (decimals: number) => [
+                ...strToBytes('SLP2'),
+                tokenType,
+                ...strToBytes('\x07GENESIS'),
+                0,
+                0,
+                0,
+                0,
+                0,
+                decimals,
+                1,
+                1,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0, // 1 atom, 0 batons
+            ];
+            expect(parseAlpBytes(makeGenesis(9))).to.deep.equal({
+                txType: 'GENESIS',
+                tokenType,
+                genesisInfo: {
+                    tokenTicker: '',
+                    tokenName: '',
+                    url: '',
+                    data: '',
+                    authPubkey: '',
+                    decimals: 9,
+                },
+                mintData: {
+                    atomsArray: [1n],
+                    numBatons: 0,
+                },
+            } as AlpGenesis);
+            expect(() => parseAlpBytes(makeGenesis(10))).to.throw(
+                'decimals must be at most 9',
+            );
+            expect(() => parseAlpBytes(makeGenesis(255))).to.throw(
+                'decimals must be at most 9',
+            );
         }
     });
     it('ALP parse GENESIS', () => {

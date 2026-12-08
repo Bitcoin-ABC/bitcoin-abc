@@ -126,3 +126,4 @@ console.log(toHex(rawTx));
 - 4.14.6 - Patch bump to catch the latest `chronik-client` [D20906](https://reviews.bitcoinabc.org/D20906)
 - 4.14.7 - `isFullySignedMultisig()` checks that each multisig signature is valid, and `addMultisigSignature()` drops invalid Schnorr signatures [D21296](https://reviews.bitcoinabc.org/D21296). `ecdsaVerify` and `schnorrVerify` throw if the WASM backend was never initialized [D21209](https://reviews.bitcoinabc.org/D21209)
 - 4.14.8 - `decodeInputData` accepts prep scripts that commit the sender pubkey hash, and still decodes scripts mined before that bind [D21269](https://reviews.bitcoinabc.org/D21269)
+- 4.14.9 - Reject ALP genesis with more than 9 decimals [D21326](https://reviews.bitcoinabc.org/D21326)
