@@ -410,13 +410,17 @@ class ElectrumWindow(QtWidgets.QMainWindow, MessageBoxMixin, PrintError):
             if self.send_tab.fiat_send_e.is_last_edited
             else self.send_tab.amount_e
         )
-        edit.textEdited.emit(edit.text())
+        # Pretend that whichever edit was used to specify the amount is being edited
+        # again, so that the other edit is updated wrt the new rate.
+        # Don't use textEdited, it is connected to reset_max, so it would untoggle
+        # the max button.
+        edit.textChanged.emit(edit.text())
         edit = (
             self.fiat_receive_e
             if self.fiat_receive_e.is_last_edited
             else self.receive_amount_e
         )
-        edit.textEdited.emit(edit.text())
+        edit.textChanged.emit(edit.text())
         # History tab needs updating if it used spot
         if self.fx.history_used_spot:
             self.history_list.update()
