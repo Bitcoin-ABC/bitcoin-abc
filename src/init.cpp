@@ -512,8 +512,8 @@ void SetupServerArgs(NodeContext &node) {
         "-rootcertificates=<file>",
         "-splash",
         "-uiplatform",
-        // TODO remove after the November 2026 upgrade
-        "-mengeractivationtime",
+        // TODO remove after the May 2027 upgrade
+        "-sandersactivationtime",
     };
 
     // Set all of the args and their help

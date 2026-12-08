@@ -28,7 +28,7 @@ PATTERN_ONION = re.compile(r"^([abcdefghijklmnopqrstuvwxyz234567]{16}\.onion):(\
 
 # Used to only select nodes with a user agent string compatible with the
 # eCash network.
-PATTERN_AGENT = re.compile(r"^(/Bitcoin ABC:0\.(33|34)\.(.+)/)")
+PATTERN_AGENT = re.compile(r"^(/Bitcoin ABC:0\.(34|35)\.(.+)/)")
 
 
 def parseline(line: str) -> Union[dict, None]:

@@ -61,11 +61,6 @@ struct Params {
     int wellingtonHeight;
     /** Block height at which the Cowperthwaite activation becomes active */
     int cowperthwaiteHeight;
-    /**
-     * Unix time used for MTP activation of 15 November 2026 12:00:00 UTC
-     * upgrade
-     */
-    int mengerActivationTime;
     /** Unix time used for MTP activation of 15 May 2027 12:00:00 UTC upgrade */
     int sandersActivationTime;
 

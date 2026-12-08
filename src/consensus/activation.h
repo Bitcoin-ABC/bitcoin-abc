@@ -52,4 +52,9 @@ bool IsCowperthwaiteEnabled(const Consensus::Params &params, int32_t nHeight);
 bool IsCowperthwaiteEnabled(const Consensus::Params &params,
                             const CBlockIndex *pindexPrev);
 
+/** Check if May 15th, 2027 protocol upgrade has activated. */
+bool IsSandersEnabled(const Consensus::Params &params, int64_t nMedianTimePast);
+bool IsSandersEnabled(const Consensus::Params &params,
+                      const CBlockIndex *pindexPrev);
+
 #endif // BITCOIN_CONSENSUS_ACTIVATION_H

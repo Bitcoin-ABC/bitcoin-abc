@@ -114,16 +114,17 @@ bool IsCowperthwaiteEnabled(const Consensus::Params &params,
     return IsCowperthwaiteEnabled(params, pindexPrev->nHeight);
 }
 
-bool IsMengerEnabled(const Consensus::Params &params, int64_t nMedianTimePast) {
-    return nMedianTimePast >= gArgs.GetIntArg("-mengeractivationtime",
-                                              params.mengerActivationTime);
+bool IsSandersEnabled(const Consensus::Params &params,
+                      int64_t nMedianTimePast) {
+    return nMedianTimePast >= gArgs.GetIntArg("-sandersactivationtime",
+                                              params.sandersActivationTime);
 }
 
-bool IsMengerEnabled(const Consensus::Params &params,
-                     const CBlockIndex *pindexPrev) {
+bool IsSandersEnabled(const Consensus::Params &params,
+                      const CBlockIndex *pindexPrev) {
     if (pindexPrev == nullptr) {
         return false;
     }
 
-    return IsMengerEnabled(params, pindexPrev->GetMedianTimePast());
+    return IsSandersEnabled(params, pindexPrev->GetMedianTimePast());
 }
