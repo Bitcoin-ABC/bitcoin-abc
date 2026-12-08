@@ -8,8 +8,18 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from .. import networks
+from ..bitcoin import TYPE_ADDRESS
 from ..network import Network, deserialize_server, serialize_server
 from ..simple_config import SimpleConfig
+from ..transaction import (
+    DummyAddressUsedInTxException,
+    OutPoint,
+    Transaction,
+    TxInput,
+    TxOutput,
+    get_dummy_address,
+)
+from ..uint256 import UInt256
 
 
 class TestNetworkOnNotifyHeader(unittest.TestCase):
@@ -128,6 +138,27 @@ class TestServerString(unittest.TestCase):
         self.assertEqual(
             deserialize_server(server_str), ("electrum.example.com", "50002", "t")
         )
+
+
+class TestBroadcastDummyAddress(unittest.TestCase):
+    def test_we_dont_broadcast_tx_including_dummy_address(self):
+        with patch.object(Network, "__init__", return_value=None):
+            network = Network(SimpleConfig())
+        network.send = MagicMock()
+        tx = Transaction.from_io(
+            inputs=[TxInput.from_scriptsig(OutPoint(UInt256(b"\x00" * 32), 0), 0, b"")],
+            outputs=[TxOutput(TYPE_ADDRESS, get_dummy_address(), 1000)],
+        )
+
+        self.assertEqual(
+            network.broadcast_transaction(tx),
+            (False, "error: tried to broadcast tx with dummy address!"),
+        )
+        with self.assertRaises(DummyAddressUsedInTxException):
+            network.broadcast_transaction(tx, callback=MagicMock())
+        with self.assertRaises(DummyAddressUsedInTxException):
+            network.broadcast_transaction2(tx)
+        network.send.assert_not_called()
 
 
 if __name__ == "__main__":

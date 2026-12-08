@@ -58,6 +58,7 @@ from electrumabc.transaction import (
     OPReturn,
     Transaction,
     TxOutput,
+    get_dummy_address,
 )
 from electrumabc.util import ExcessiveFee, NotEnoughFunds
 from electrumabc.wallet import sweep_may_burn_tokens, sweep_preparations
@@ -460,7 +461,7 @@ class SendTab(QtWidgets.QWidget, MessageBoxMixin, PrintError):
         r = self.payto_e.get_recipient()
         if r:
             return r
-        return (TYPE_ADDRESS, self.wallet.dummy_address())
+        return (TYPE_ADDRESS, get_dummy_address())
 
     def get_custom_fee_text(self, fee_rate=None):
         if not self.config.has_custom_fee_rate():

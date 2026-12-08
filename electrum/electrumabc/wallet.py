@@ -58,7 +58,7 @@ from .bip32 import xpub_type
 from .bitcoin import ScriptType
 from .constants import XEC
 from .contacts import Contacts
-from .crypto import Hash, hash_160
+from .crypto import Hash
 from .ecc import ECPrivkey, SignatureType
 from .i18n import _, ngettext
 from .keystore import (
@@ -92,6 +92,7 @@ from .synchronizer import Synchronizer
 from .tokens import alp, slp
 from .transaction import (
     DUST_THRESHOLD,
+    DummyAddressUsedInTxException,
     InputValueMissing,
     OutPoint,
     Transaction,
@@ -1162,20 +1163,6 @@ class AbstractWallet(PrintError, SPVDelegate):
     @abstractmethod
     def has_seed(self) -> bool:
         pass
-
-    @staticmethod
-    def dummy_address() -> Address:
-        """Placeholder destination used to estimate the fee before the actual
-        destination is known.
-
-        This is a P2PKH address because it is the largest standard output type,
-        so the estimated fee does not increase once the actual destination is
-        known. The hash is derived from a purpose string rather than being all
-        zeros, so it cannot be mistaken for the well-known burn address. Nobody
-        knows the private key for this address, so it must never be used as the
-        destination of an actual transaction.
-        """
-        return Address.from_P2PKH_hash(hash_160(b"Electrum ABC fee estimation"))
 
     def get_addresses(self) -> list[Address]:
         return self.get_receiving_addresses() + self.get_change_addresses()
@@ -2622,6 +2609,8 @@ class AbstractWallet(PrintError, SPVDelegate):
 
         Warning: If you modify non-signature parts of the transaction
         afterwards, do not use `use_cache`!"""
+        if tx.has_dummy_output():
+            raise DummyAddressUsedInTxException("tried to sign tx with dummy address!")
 
         if self.is_watching_only():
             return

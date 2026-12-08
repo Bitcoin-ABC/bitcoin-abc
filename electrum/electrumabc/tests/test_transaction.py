@@ -781,6 +781,33 @@ class TestTxOutput(unittest.TestCase):
             )
 
 
+class TestDummyAddress(unittest.TestCase):
+    def test_dummy_address_has_largest_standard_output_script(self):
+        """The fee estimated before the actual destination is known must not be
+        lower than the fee for any standard destination"""
+        self.assertEqual(
+            len(transaction.get_dummy_address().to_script()),
+            max(P2PKH_NBYTES, P2SH_NBYTES),
+        )
+
+    def test_has_dummy_output(self):
+        dummy_output = transaction.TxOutput(
+            TYPE_ADDRESS, transaction.get_dummy_address(), 1000
+        )
+        p2pkh_output = transaction.TxOutput(
+            TYPE_ADDRESS, Address.from_P2PKH_hash(b"\x42" * 20), 1000
+        )
+        op_return_output = transaction.OPReturn.output_for_stringdata("hello")
+        for outputs, expected in (
+            ([p2pkh_output], False),
+            ([op_return_output, p2pkh_output], False),
+            ([dummy_output], True),
+            ([op_return_output, p2pkh_output, dummy_output], True),
+        ):
+            tx = transaction.Transaction.from_io([DUMMY_TXINPUT], outputs)
+            self.assertEqual(tx.has_dummy_output(), expected)
+
+
 class TestOutPoint(unittest.TestCase):
     def setUp(self):
         self.txid_hex = (

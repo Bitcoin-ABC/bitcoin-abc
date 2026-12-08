@@ -13,7 +13,14 @@ from ..json_db import FINAL_SEED_VERSION
 from ..keystore import HardwareKeyStore
 from ..simple_config import SimpleConfig
 from ..storage import STO_EV_USER_PW, WalletStorage
-from ..transaction import OutPoint, Transaction, TxInput, TxOutput
+from ..transaction import (
+    DummyAddressUsedInTxException,
+    OutPoint,
+    Transaction,
+    TxInput,
+    TxOutput,
+    get_dummy_address,
+)
 from ..uint256 import UInt256
 from ..util import NotEnoughFunds
 from ..wallet import (
@@ -308,14 +315,23 @@ class TestAddrBalanceCache(WalletTestCase):
         self.assertEqual((0, 7000, 0), w.get_addr_balance(addr))
 
 
-class TestDummyAddress(unittest.TestCase):
-    def test_dummy_address_has_largest_standard_output_script(self):
-        """The fee estimated before the actual destination is known must not be
-        lower than the fee for any standard destination"""
-        dummy_script = AbstractWallet.dummy_address().to_script()
-        for address_type in (Address.Type.P2PKH, Address.Type.P2SH):
-            address = Address(b"\x42" * 20, address_type)
-            self.assertGreaterEqual(len(dummy_script), len(address.to_script()))
+class TestDummyAddressGuard(WalletTestCase):
+    def test_we_dont_sign_tx_including_dummy_address(self):
+        wallet = create_new_wallet(path=self.wallet_path)["wallet"]
+        txin = TxInput.from_scriptsig(OutPoint(UInt256.from_hex("aa" * 32), 0), 0, b"")
+
+        def make_tx(address: Address) -> Transaction:
+            return Transaction.from_io(
+                inputs=[txin], outputs=[TxOutput(TYPE_ADDRESS, address, 1000)]
+            )
+
+        # This does not raise
+        wallet.sign_transaction(
+            make_tx(Address.from_P2PKH_hash(b"\x42" * 20)), password=None
+        )
+
+        with self.assertRaises(DummyAddressUsedInTxException):
+            wallet.sign_transaction(make_tx(get_dummy_address()), password=None)
 
 
 WIF1 = "Kwr371tjA9u2rFSMZjTNun2PXXP3WPZu2afRHTcta6KxEUdm1vEw"

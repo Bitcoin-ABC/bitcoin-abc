@@ -101,6 +101,24 @@ class InputValueMissing(ValueError):
     """thrown when the value of an input is needed but not present"""
 
 
+class DummyAddressUsedInTxException(Exception):
+    pass
+
+
+def get_dummy_address() -> Address:
+    """Placeholder destination used to estimate the fee before the actual
+    destination is known.
+
+    This is a P2PKH address because it is the largest standard output type,
+    so the estimated fee does not increase once the actual destination is
+    known. The hash is derived from a purpose string rather than being all
+    zeros, so it cannot be mistaken for the well-known burn address. Nobody
+    knows the private key for this address, so it must never be used as the
+    destination of an actual transaction.
+    """
+    return Address.from_P2PKH_hash(hash_160(b"Electrum ABC fee estimation"))
+
+
 class TxOutput(NamedTuple):
     type: int
     destination: DestinationType
@@ -1079,6 +1097,10 @@ class Transaction:
         if self._outputs is None:
             self.deserialize()
         return self._outputs
+
+    def has_dummy_output(self) -> bool:
+        dummy_address = get_dummy_address()
+        return any(o.destination == dummy_address for o in self.outputs())
 
     @classmethod
     def get_sorted_pubkeys(self, txin: dict[str, Any]) -> tuple[list[str], list[str]]:

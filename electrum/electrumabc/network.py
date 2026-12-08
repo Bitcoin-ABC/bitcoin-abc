@@ -49,7 +49,7 @@ from .networks import parse_servers
 from .printerror import print_error
 from .simple_config import ConfigKeys, SimpleConfig
 from .tor import TorController, check_proxy_bypass_tor_control
-from .transaction import DUST_THRESHOLD
+from .transaction import DUST_THRESHOLD, DummyAddressUsedInTxException
 from .utils import Event
 
 if TYPE_CHECKING:
@@ -2325,6 +2325,10 @@ class Network(util.DaemonThread):
         catch exceptions."""
 
         if callback:
+            if transaction.has_dummy_output():
+                raise DummyAddressUsedInTxException(
+                    "tried to broadcast tx with dummy address!"
+                )
             command = "blockchain.transaction.broadcast"
             self.send([(command, [str(transaction)])], callback)
             return None
@@ -2351,6 +2355,10 @@ class Network(util.DaemonThread):
         of the specified transaction. All other exceptions indicate no broadcast
         has successfully occurred.
         Does not support using a callback function."""
+        if transaction.has_dummy_output():
+            raise DummyAddressUsedInTxException(
+                "tried to broadcast tx with dummy address!"
+            )
 
         command = "blockchain.transaction.broadcast"
 
