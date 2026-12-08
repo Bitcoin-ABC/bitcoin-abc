@@ -364,6 +364,54 @@ const miners: Miners = {
                 coinbaseHexFragment: '2f4d6572676564486173682e636f6d2f', // ascii /MergedHash.com/
             },
         ],
+        [
+            // Stable pool payout (...r7e86pr).
+            '76a914e05df619c0226d2c15081a866aa2b11826f180ad88ac',
+            {
+                miner: 'BCMonster',
+                coinbaseHexFragment: '42434d6f6e73746572', // ascii BCMonster
+            },
+        ],
+        [
+            // Stable pool fee output (...zasqw4); the miner payout is a solo miner.
+            '76a914133f767effc522c1546d45890f487fc3fbf7a39888ac',
+            {
+                miner: 'miners.science',
+                coinbaseHexFragment: '6d696e6572732e736369656e6365', // ascii miners.science
+            },
+        ],
+        [
+            // Stable pool payout (...rnzgt).
+            '76a914b6db1612bbec5c424ffa3a25581a1eb09c99aa4388ac',
+            {
+                miner: 'Miners Haven',
+                coinbaseHexFragment: '4d696e65727320486176656e', // ascii Miners Haven
+            },
+        ],
+        [
+            // Stable pool fee output (...cme5wuuluq2h5l); the miner payout is a solo miner.
+            '76a914d69a511bb122d648317f0632d52fbe27fc6f347788ac',
+            {
+                miner: 'rodb2008.com',
+                coinbaseHexFragment: '726f6462323030382e636f6d', // ascii rodb2008.com
+            },
+        ],
+        [
+            // Stable pool fee output (...pygpeq8njc); the miner payout is a solo miner.
+            '76a9146359ae4a06c683c4d62c37518dc794eff7f44b0988ac',
+            {
+                miner: 'TheMule',
+                coinbaseHexFragment: '5468654d756c65', // ascii TheMule
+            },
+        ],
+        [
+            // Payout of the solo miner using the Umbrel XEC solo app (...ypwhj); the tag identifies the software.
+            '76a9140ea3bdb7e9de65264d0668c4f337bb28a1589db588ac',
+            {
+                miner: 'Umbrel-XEC-Solo',
+                coinbaseHexFragment: '556d6272656c2d5845432d536f6c6f', // ascii Umbrel-XEC-Solo
+            },
+        ],
     ],
 };
 

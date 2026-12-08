@@ -170,6 +170,12 @@ pub fn render_miner(coinbase_data: &[u8]) -> askama::Result<String> {
         "HASH IT",
         "DoctorMiner",
         "MergedHash.com",
+        "BCMonster",
+        "miners.science",
+        "Miners Haven",
+        "rodb2008.com",
+        "TheMule",
+        "Umbrel-XEC-Solo",
         // Jackpool is not identifiable by a substring in the coinbase data.
     ];
 
@@ -705,6 +711,61 @@ mod tests {
         assert_eq!(
             render_miner(mergedhash_coinbase_hex).unwrap(),
             "MergedHash.com"
+        );
+
+        // BCMonster 977346
+        let bcmonster_coinbase_hex =
+            b"\x03\xc2\xe9\x0e\x04\x45\x28\x09\x6b\x0a\
+            \x12\x32\x00\x6b\x00\x00\x40\x00\x00\x00\x0b\x2f\x42\x43\x4d\x6f\
+            \x6e\x73\x74\x65\x72\x2f";
+        assert_eq!(render_miner(bcmonster_coinbase_hex).unwrap(), "BCMonster");
+
+        // miners.science 978069
+        let miners_science_coinbase_hex = b"\x03\x95\xec\x0e\x2c\xfa\xbe\x6d\
+            \x6d\xa3\x3d\xe1\xf9\x2a\xa5\xef\x5f\x1e\x21\x9a\x78\xc2\x53\xf8\
+            \x0d\xf5\x50\x2e\xe1\x8e\x3f\xd7\x4d\x4d\x8f\x1b\x7b\xb1\xe0\xef\
+            \x84\x10\x00\x00\x00\x00\x00\x00\x00\x10\x2f\x6d\x69\x6e\x65\x72\
+            \x73\x2e\x73\x63\x69\x65\x6e\x63\x65\x2f\x0c\x06\x00\x50\xf2\x19\
+            \x09\x01\x00\x00\x00\x00\x00";
+        assert_eq!(
+            render_miner(miners_science_coinbase_hex).unwrap(),
+            "miners.science"
+        );
+
+        // Miners Haven 978113
+        let miners_haven_coinbase_hex = b"\x03\xc1\xec\x0e\x04\x90\xd1\x0f\x6b\
+            \x00\x60\x00\x00\x08\xe9\x71\x83\x05\x0c\x4d\x69\x6e\x65\x72\x73\
+            \x20\x48\x61\x76\x65\x6e";
+        assert_eq!(
+            render_miner(miners_haven_coinbase_hex).unwrap(),
+            "Miners Haven"
+        );
+
+        // rodb2008.com 977140
+        let rodb2008_coinbase_hex = b"\x03\xf4\xe8\x0e\x0e\x2f\x72\x6f\x64\x62\
+            \x32\x30\x30\x38\x2e\x63\x6f\x6d\x2f\xfa\xbe\x6d\x6d\x46\x98\xad\
+            \x34\xfa\xe8\x36\xc6\xa9\xb1\x80\x1f\x1f\x53\xee\x92\x7f\xc7\x20\
+            \xb6\xaf\x3b\xac\x59\xd2\x35\x40\x88\xa7\xf7\x89\x22\x20\x00\x00\
+            \x00\x00\x00\x00\x00\x37\xab\xda\x4d\x0b\x00\x00\x00\x00\x00\x00\
+            \x00";
+        assert_eq!(
+            render_miner(rodb2008_coinbase_hex).unwrap(),
+            "rodb2008.com"
+        );
+
+        // TheMule 977623
+        let themule_coinbase_hex = b"\x03\xd7\xea\x0e\x00\x04\xb8\x67\x0b\x6b\
+            \x04\xf1\xcd\xa9\x0a\x0c\x59\xfb\x06\x6b\xb7\x5a\x01\x00\x00\x00\
+            \x00\x00\x07\x54\x68\x65\x4d\x75\x6c\x65";
+        assert_eq!(render_miner(themule_coinbase_hex).unwrap(), "TheMule");
+
+        // Umbrel-XEC-Solo 977081
+        let umbrel_xec_solo_coinbase_hex = b"\x03\xb9\xe8\x0e\x55\x6d\x62\x72\
+            \x65\x6c\x2d\x58\x45\x43\x2d\x53\x6f\x6c\x6f\x32\x42\x71\x69\xdd\
+            \xb9\x65\x97\x39\xa0\xbd\x7d";
+        assert_eq!(
+            render_miner(umbrel_xec_solo_coinbase_hex).unwrap(),
+            "Umbrel-XEC-Solo"
         );
 
         // Unknown miner

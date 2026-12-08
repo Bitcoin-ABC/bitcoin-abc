@@ -842,6 +842,108 @@ const minerTestFixtures = [
         payoutOutputScript: 'not the one so it is parsed from hex',
         parsed: 'MergedHash.com',
     },
+    // BCMonster - parsed from payout script
+    {
+        height: '977346',
+        coinbaseHex:
+            '03c2e90e044528096b0a1232006b0000400000000b2f42434d6f6e737465722f',
+        payoutOutputScript:
+            '76a914e05df619c0226d2c15081a866aa2b11826f180ad88ac',
+        parsed: 'BCMonster',
+    },
+    // BCMonster - parsed from coinbase hex fragment
+    {
+        height: '977346',
+        coinbaseHex:
+            '03c2e90e044528096b0a1232006b0000400000000b2f42434d6f6e737465722f',
+        payoutOutputScript: 'not the one so it is parsed from hex',
+        parsed: 'BCMonster',
+    },
+    // miners.science - parsed from payout script
+    {
+        height: '978069',
+        coinbaseHex:
+            '0395ec0e2cfabe6d6da33de1f92aa5ef5f1e219a78c253f80df5502ee18e3fd74d4d8f1b7bb1e0ef841000000000000000102f6d696e6572732e736369656e63652f0c060050f21909010000000000',
+        payoutOutputScript:
+            '76a914133f767effc522c1546d45890f487fc3fbf7a39888ac',
+        parsed: 'miners.science',
+    },
+    // miners.science - parsed from coinbase hex fragment
+    {
+        height: '978069',
+        coinbaseHex:
+            '0395ec0e2cfabe6d6da33de1f92aa5ef5f1e219a78c253f80df5502ee18e3fd74d4d8f1b7bb1e0ef841000000000000000102f6d696e6572732e736369656e63652f0c060050f21909010000000000',
+        payoutOutputScript: 'not the one so it is parsed from hex',
+        parsed: 'miners.science',
+    },
+    // Miners Haven - parsed from payout script
+    {
+        height: '978113',
+        coinbaseHex:
+            '03c1ec0e0490d10f6b0060000008e97183050c4d696e65727320486176656e',
+        payoutOutputScript:
+            '76a914b6db1612bbec5c424ffa3a25581a1eb09c99aa4388ac',
+        parsed: 'Miners Haven',
+    },
+    // Miners Haven - parsed from coinbase hex fragment
+    {
+        height: '978113',
+        coinbaseHex:
+            '03c1ec0e0490d10f6b0060000008e97183050c4d696e65727320486176656e',
+        payoutOutputScript: 'not the one so it is parsed from hex',
+        parsed: 'Miners Haven',
+    },
+    // rodb2008.com - parsed from payout script
+    {
+        height: '977140',
+        coinbaseHex:
+            '03f4e80e0e2f726f6462323030382e636f6d2ffabe6d6d4698ad34fae836c6a9b1801f1f53ee927fc720b6af3bac59d2354088a7f78922200000000000000037abda4d0b00000000000000',
+        payoutOutputScript:
+            '76a914d69a511bb122d648317f0632d52fbe27fc6f347788ac',
+        parsed: 'rodb2008.com',
+    },
+    // rodb2008.com - parsed from coinbase hex fragment
+    {
+        height: '977140',
+        coinbaseHex:
+            '03f4e80e0e2f726f6462323030382e636f6d2ffabe6d6d4698ad34fae836c6a9b1801f1f53ee927fc720b6af3bac59d2354088a7f78922200000000000000037abda4d0b00000000000000',
+        payoutOutputScript: 'not the one so it is parsed from hex',
+        parsed: 'rodb2008.com',
+    },
+    // TheMule - parsed from payout script
+    {
+        height: '977623',
+        coinbaseHex:
+            '03d7ea0e0004b8670b6b04f1cda90a0c59fb066bb75a010000000000075468654d756c65',
+        payoutOutputScript:
+            '76a9146359ae4a06c683c4d62c37518dc794eff7f44b0988ac',
+        parsed: 'TheMule',
+    },
+    // TheMule - parsed from coinbase hex fragment
+    {
+        height: '977623',
+        coinbaseHex:
+            '03d7ea0e0004b8670b6b04f1cda90a0c59fb066bb75a010000000000075468654d756c65',
+        payoutOutputScript: 'not the one so it is parsed from hex',
+        parsed: 'TheMule',
+    },
+    // Umbrel-XEC-Solo - parsed from payout script
+    {
+        height: '977081',
+        coinbaseHex:
+            '03b9e80e556d6272656c2d5845432d536f6c6f32427169ddb9659739a0bd7d',
+        payoutOutputScript:
+            '76a9140ea3bdb7e9de65264d0668c4f337bb28a1589db588ac',
+        parsed: 'Umbrel-XEC-Solo',
+    },
+    // Umbrel-XEC-Solo - parsed from coinbase hex fragment
+    {
+        height: '977081',
+        coinbaseHex:
+            '03b9e80e556d6272656c2d5845432d536f6c6f32427169ddb9659739a0bd7d',
+        payoutOutputScript: 'not the one so it is parsed from hex',
+        parsed: 'Umbrel-XEC-Solo',
+    },
 ];
 
 export default minerTestFixtures;
