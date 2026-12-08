@@ -333,3 +333,27 @@ where
         Ok(utxos)
     }
 }
+
+impl<'a, G, U> QueryGroupUtxos<'a, G, U>
+where
+    G: Group<UtxoData = UtxoDataValue>,
+    U: UtxoProtobuf<UtxoData = UtxoDataValue>,
+{
+    /// Return the total value of the confirmed UTXOs of the given member, i.e.
+    /// the UTXOs as of the chain tip, ignoring the mempool. Unlike `utxos`,
+    /// this includes the UTXOs spent by mempool txs and excludes the UTXOs
+    /// created by mempool txs.
+    ///
+    /// This only reads the UTXO entry of the member from the DB, which stores
+    /// the value of each UTXO, so it's cheap even for members with many UTXOs.
+    pub fn confirmed_sats(&self, member: G::Member<'_>) -> Result<i64> {
+        let utxo_reader = GroupUtxoReader::<G>::new(self.db)?;
+        let member_ser = self.group.ser_member(&member);
+        Ok(utxo_reader
+            .utxos(member_ser.as_ref())?
+            .unwrap_or_default()
+            .iter()
+            .map(|utxo| utxo.data)
+            .sum())
+    }
+}

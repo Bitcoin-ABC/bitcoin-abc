@@ -42,7 +42,7 @@ from test_framework.util import (
     chronikelectrum_port,
     hex_to_be_bytes,
 )
-from test_framework.wallet import SCRIPTSIG_OP_TRUE, MiniWallet
+from test_framework.wallet import SCRIPTSIG_OP_TRUE, MiniWallet, MiniWalletMode
 
 COINBASE_TX_HEX = (
     "01000000010000000000000000000000000000000000000000000000000000000000000000ffffffff4d"
@@ -82,6 +82,7 @@ class ChronikElectrumBlockchain(BitcoinTestFramework):
         self.test_transaction_get_merkle()
         self.test_transaction_id_from_pos()
         self.test_scripthash()
+        self.test_scripthash_balance_mempool_spends()
         self.test_headers_subscribe()
         self.test_scripthash_subscribe()
         self.test_address_get_scripthash()
@@ -1560,15 +1561,6 @@ class ChronikElectrumBlockchain(BitcoinTestFramework):
                 "message": msg,
             },
         )
-        # We compute the balance on demand, so this RPC is also limited by the max
-        # history parameter.
-        assert_equal(
-            self.client.blockchain.scripthash.get_balance(scripthash).error,
-            {
-                "code": 1,
-                "message": msg,
-            },
-        )
         # The history can still be fetched in smaller block height ranges, e.g.
         # without the mempool txs.
         tip = self.node.getblockcount()
@@ -1590,7 +1582,8 @@ class ChronikElectrumBlockchain(BitcoinTestFramework):
                 key=lambda tx: tx["tx_hash"],
             ),
         )
-        # But the listunspent RPC is unaffected.
+        # But the listunspent and get_balance RPCs are unaffected: they read the
+        # UTXOs, not the history.
         assert_equal(
             sorted(
                 self.client.blockchain.scripthash.listunspent(scripthash).result,
@@ -1598,22 +1591,124 @@ class ChronikElectrumBlockchain(BitcoinTestFramework):
             ),
             sorted(utxos, key=utxo_sorting_key),
         )
+        assert_equal(
+            self.client.blockchain.scripthash.get_balance(scripthash).result,
+            {
+                "confirmed": confirmed,
+                "unconfirmed": unconfirmed,
+            },
+        )
 
         # Same when all the txs are confirmed, and for the status computed by
         # the subscription endpoint.
         self.generate(self.wallet, 1)
         assert_equal(len(self.node.getrawmempool()), 0)
+        confirmed += unconfirmed
+        unconfirmed = 0
         for error in (
             self.client.blockchain.scripthash.get_history(scripthash).error,
-            self.client.blockchain.scripthash.get_balance(scripthash).error,
             self.client.blockchain.scripthash.subscribe(scripthash).error,
         ):
             assert_equal(error, {"code": 1, "message": msg})
+        assert_equal(
+            self.client.blockchain.scripthash.get_balance(scripthash).result,
+            {
+                "confirmed": confirmed,
+                "unconfirmed": 0,
+            },
+        )
 
         # Remove the history limit for the next tests
         self.restart_node(0)
         self.client = self.node.get_chronik_electrum_client(name="client")
         self.wallet.rescan_utxos()
+
+    def test_scripthash_balance_mempool_spends(self):
+        self.log.info("Test the balance of a script spending its coins in the mempool")
+
+        # A wallet with its own script, so the other tests don't move its
+        # balance
+        p2pk_wallet = MiniWallet(self.node, mode=MiniWalletMode.RAW_P2PK)
+        script = p2pk_wallet.get_scriptPubKey()
+        scripthash = hex_be_sha256(script)
+        confirmed = 0
+        unconfirmed = 0
+
+        def assert_balance():
+            assert_equal(
+                self.client.blockchain.scripthash.get_balance(scripthash).result,
+                {
+                    "confirmed": confirmed,
+                    "unconfirmed": unconfirmed,
+                },
+            )
+            utxos = self.client.blockchain.scripthash.listunspent(scripthash).result
+            assert_equal(sum(utxo["value"] for utxo in utxos), confirmed + unconfirmed)
+
+        def spend_from_script(utxo, outputs: list[tuple[bytes, int]]) -> str:
+            tx = CTransaction()
+            tx.vin = [CTxIn(COutPoint(int(utxo["txid"], 16), utxo["vout"]))]
+            tx.vout = [CTxOut(amount, out_script) for out_script, amount in outputs]
+            p2pk_wallet.sign_tx(tx, int(utxo["value"] * XEC))
+            return p2pk_wallet.sendrawtransaction(
+                from_node=self.node, tx_hex=tx.serialize().hex()
+            )
+
+        assert_balance()
+
+        # Mempool txs paying to the script
+        for _ in range(3):
+            self.wallet.send_to(
+                from_node=self.node, scriptPubKey=script, amount=1_000_000
+            )
+            unconfirmed += 1_000_000
+            assert_balance()
+
+        self.generatetoaddress(self.node, 1, ADDRESS_ECREG_UNSPENDABLE)
+        p2pk_wallet.rescan_utxos()
+        confirmed += unconfirmed
+        unconfirmed = 0
+        assert_balance()
+
+        # A mempool tx spending a confirmed UTXO of the script, with some change
+        # back to the script
+        utxo = p2pk_wallet.get_utxo(confirmed_only=True)
+        assert_equal(int(utxo["value"] * XEC), 1_000_000)
+        txid = spend_from_script(
+            utxo, [(script, 600_000), (SCRIPT_UNSPENDABLE, 399_000)]
+        )
+        unconfirmed += 600_000 - 1_000_000
+        assert_balance()
+
+        # A mempool tx spending the mempool change output, with some change back
+        # to the script
+        utxo = p2pk_wallet.get_utxo(txid=txid, vout=0)
+        txid = spend_from_script(
+            utxo, [(script, 300_000), (SCRIPT_UNSPENDABLE, 299_000)]
+        )
+        unconfirmed += 300_000 - 600_000
+        assert_balance()
+
+        # A mempool tx spending the last mempool output entirely elsewhere
+        utxo = p2pk_wallet.get_utxo(txid=txid, vout=0)
+        spend_from_script(utxo, [(SCRIPT_UNSPENDABLE, 299_000)])
+        unconfirmed -= 300_000
+        assert_balance()
+
+        # Another mempool tx paying to the script
+        self.wallet.send_to(from_node=self.node, scriptPubKey=script, amount=50_000)
+        unconfirmed += 50_000
+        assert_balance()
+        # The mempool spends the confirmed UTXOs for more than it adds
+        assert_equal(unconfirmed, -950_000)
+
+        # Everything gets confirmed
+        self.generatetoaddress(self.node, 1, ADDRESS_ECREG_UNSPENDABLE)
+        assert_equal(len(self.node.getrawmempool()), 0)
+        confirmed += unconfirmed
+        unconfirmed = 0
+        assert_balance()
+        assert_equal(confirmed, 2_050_000)
 
     def test_headers_subscribe(self):
         self.log.info("Test the blockchain.headers.subscribe endpoint")

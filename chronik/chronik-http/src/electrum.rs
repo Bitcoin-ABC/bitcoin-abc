@@ -29,7 +29,7 @@ use chronik_indexer::{
     merkle::merkle_root_and_branch,
     query::{
         QueryBlockError, QueryBlocks, QueryGroupHistory,
-        QueryGroupHistoryError, MAX_HISTORY_PAGE_SIZE,
+        QueryGroupHistoryError, QueryGroupUtxosError,
     },
     subs::BlockMsgType,
     subs_group::TxMsgType,
@@ -1245,64 +1245,6 @@ async fn has_unconfirmed_parents(
     Ok(false)
 }
 
-/// Return all the txs of the script hash, confirmed then mempool, with the
-/// mempool txs block height set as described in
-/// `get_scripthash_mempool_history`.
-///
-/// This loads every tx from the block files, so it is much slower than
-/// `get_scripthash_history`. Only use it when the tx inputs and outputs are
-/// needed.
-async fn get_scripthash_txs(
-    script_hash: Sha256,
-    indexer: ChronikIndexerRef,
-    node: NodeRef,
-    max_history: u32,
-) -> Result<Vec<Tx>, RPCError> {
-    let indexer = indexer.read().await;
-    let script_history = indexer
-        .script_history(&node)
-        .map_err(|_| RPCError::InternalError)?;
-    check_history_size(&script_history, script_hash, max_history as usize)?;
-
-    let mut page = 0;
-    let mut num_pages = 1;
-    let mut tx_history: Vec<Tx> = vec![];
-
-    while page < num_pages {
-        // Return the confirmed txs in ascending block height order, with txs
-        // ordered as they appear in the block
-        let history = script_history
-            .confirmed_txs_no_spent_by(
-                GroupMember::MemberHash(script_hash).as_ref(),
-                page as usize,
-                MAX_HISTORY_PAGE_SIZE,
-            )
-            .map_err(|_| RPCError::InternalError)?;
-
-        for tx in history.txs.iter() {
-            tx_history.push(tx.clone());
-        }
-
-        num_pages = history.num_pages;
-        page += 1;
-    }
-
-    let mut unconfirmed_tx_history = get_scripthash_mempool_history(
-        script_hash,
-        &indexer,
-        &node,
-        Some((max_history as usize).saturating_sub(tx_history.len())),
-    )
-    .await?
-    .ok_or_else(|| {
-        history_too_large_error(script_hash, max_history as usize)
-    })?;
-
-    tx_history.append(&mut unconfirmed_tx_history);
-
-    Ok(tx_history)
-}
-
 /// Return the mempool txs of the script hash in the format the Electrum
 /// protocol expects: the block height is overridden with 0 if the tx has no
 /// unconfirmed parents or -1 otherwise, and the txs are sorted by block height
@@ -1372,37 +1314,62 @@ async fn get_scripthash_mempool_history(
     Ok(Some(txs))
 }
 
-fn get_scripthash_balance(history: &Vec<Tx>, scripthash: Sha256) -> (i64, i64) {
-    let mut confirmed: i64 = 0;
-    let mut unconfirmed: i64 = 0;
-
-    for tx in history {
-        let is_mempool = match &tx.block {
-            Some(block) => block.height <= 0,
-            None => true,
-        };
-        for outp in tx.outputs.iter() {
-            if Sha256::digest(&outp.output_script) != scripthash {
-                continue;
+/// Return the (confirmed, unconfirmed) balance of the script hash.
+///
+/// The confirmed balance is the value of the script UTXOs in the DB, i.e. as of
+/// the chain tip, ignoring the mempool. The unconfirmed balance is the net
+/// amount the mempool txs move to or from the script.
+fn get_scripthash_balance(
+    script_hash: Sha256,
+    indexer: &tokio::sync::RwLockReadGuard<'_, ChronikIndexer>,
+    node: &NodeRef,
+) -> Result<(i64, i64), RPCError> {
+    // All reads must happen under the same indexer lock, so the DB UTXOs and
+    // the mempool txs are consistent with each other.
+    let script_utxos = indexer
+        .script_utxos(node)
+        .map_err(|_| RPCError::InternalError)?;
+    let script = match script_utxos.script(
+        GroupMember::MemberHash(script_hash),
+        indexer.decompress_script_fn,
+    ) {
+        Ok(script) => script,
+        Err(err) => match err.downcast::<QueryGroupUtxosError>() {
+            // The script is looked up in both the mempool and the DB, so an
+            // unknown script has no UTXO and no mempool tx
+            Ok(QueryGroupUtxosError::ScriptHashNotFound(_)) => {
+                return Ok((0, 0))
             }
-            if is_mempool {
-                unconfirmed += outp.sats;
-            } else {
-                confirmed += outp.sats;
+            _ => return Err(RPCError::InternalError),
+        },
+    };
+    let confirmed = script_utxos
+        .confirmed_sats(&script)
+        .map_err(|_| RPCError::InternalError)?;
+
+    let mempool_txs = indexer
+        .script_history(node)
+        .map_err(|_| RPCError::InternalError)?
+        .unconfirmed_txs(GroupMember::Member(&script))
+        .map_err(|_| RPCError::InternalError)?
+        .txs;
+
+    let script_bytes: &[u8] = script.as_ref();
+    let mut unconfirmed: i64 = 0;
+    for tx in mempool_txs.iter() {
+        for output in tx.outputs.iter() {
+            if output.output_script == script_bytes {
+                unconfirmed += output.sats;
             }
         }
-        for inp in tx.inputs.iter() {
-            if Sha256::digest(&inp.output_script) != scripthash {
-                continue;
-            }
-            if is_mempool {
-                unconfirmed -= inp.sats;
-            } else {
-                confirmed -= inp.sats;
+        for input in tx.inputs.iter() {
+            if input.output_script == script_bytes {
+                unconfirmed -= input.sats;
             }
         }
     }
-    (confirmed, unconfirmed)
+
+    Ok((confirmed, unconfirmed))
 }
 
 fn history_too_large_error(
@@ -2726,17 +2693,9 @@ impl ChronikElectrumRPCBlockchainEndpoint {
                 RPCError::CustomError(1, "Invalid scripthash".to_string())
             })?;
 
-        // The balance needs the tx inputs and outputs, so we need to load the
-        // txs.
-        let history = get_scripthash_txs(
-            script_hash,
-            self.indexer.clone(),
-            self.node.clone(),
-            self.max_history,
-        )
-        .await?;
+        let indexer = self.indexer.read().await;
         let (confirmed, unconfirmed) =
-            get_scripthash_balance(&history, script_hash);
+            get_scripthash_balance(script_hash, &indexer, &self.node)?;
 
         Ok(json!({
           "confirmed": confirmed,
