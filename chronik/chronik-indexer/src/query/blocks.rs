@@ -106,6 +106,12 @@ pub enum QueryBlockError {
     #[error("500: Inconsistent DB: block {0} has missing tx_num {1}")]
     BlockHasMissingTx(BlockHash, TxNum),
 
+    /// Block at this height has tx_num that doesn't exist
+    #[error(
+        "500: Inconsistent DB: block at height {0} has missing tx_num {1}"
+    )]
+    BlockAtHeightHasMissingTx(BlockHeight, TxNum),
+
     /// Can only request page sizes below a certain maximum.
     #[error(
         "400: Requested block tx page size {0} is too big, \
@@ -215,6 +221,25 @@ impl<'a> QueryBlocks<'a> {
             blocks.push(self.make_block_info_proto(&block, &block_stats));
         }
         Ok(proto::Blocks { blocks })
+    }
+
+    /// Query the txids of the block at the given height from the DB, in
+    /// block order.
+    pub fn block_txids(&self, height: BlockHeight) -> Result<Vec<TxId>> {
+        let tx_reader = TxReader::new(self.db)?;
+        let tx_range = tx_reader
+            .block_tx_num_range(height)?
+            .ok_or(BlockHasNoTx(height))?;
+        tx_reader
+            .txids_by_tx_nums(tx_range.clone())?
+            .into_iter()
+            .zip(tx_range)
+            .map(|(txid, tx_num)| {
+                txid.ok_or_else(|| {
+                    BlockAtHeightHasMissingTx(height, tx_num).into()
+                })
+            })
+            .collect()
     }
 
     /// Query the txs of a block, paginated.

@@ -1765,26 +1765,17 @@ impl ChronikElectrumRPCBlockchainEndpoint {
     fn block_txids(
         &self,
         indexer: &tokio::sync::RwLockReadGuard<'_, ChronikIndexer>,
-        block_hash: Vec<u8>,
+        block_height: i32,
     ) -> Result<Vec<Sha256d>, RPCError> {
-        let bindex = self
-            .node
-            .bridge
-            .lookup_block_index(
-                block_hash.try_into().map_err(|_| RPCError::InternalError)?,
-            )
-            .map_err(|_| RPCError::InternalError)?;
-        let block = indexer
-            .load_chronik_block(&self.node, bindex)
-            .map_err(|_| RPCError::InternalError)?;
-
-        let txids: Vec<Sha256d> = block
-            .block_txs
-            .txs
-            .iter()
-            .map(|txentry| Sha256d(txentry.txid.to_bytes()))
+        // Read the txids from the index rather than loading the whole block
+        // (and its undo data) from disk.
+        let txids = indexer
+            .blocks(&self.node)
+            .block_txids(block_height)
+            .map_err(|_| RPCError::InternalError)?
+            .into_iter()
+            .map(|txid| Sha256d(txid.to_bytes()))
             .collect();
-
         Ok(txids)
     }
 }
@@ -2601,42 +2592,36 @@ impl ChronikElectrumRPCBlockchainEndpoint {
 
         let indexer = self.indexer.read().await;
 
-        let query_tx = indexer.txs(&self.node);
         let conf_tx_not_found_err =
             "No confirmed transaction matching the requested hash was found";
-        let tx = query_tx.tx_by_id(txid).or(Err(RPCError::CustomError(
-            1,
-            conf_tx_not_found_err.to_string(),
-        )))?;
+        let (tx_block_height, index_in_block) = indexer
+            .txs(&self.node)
+            .block_position_by_txid(&txid)
+            .map_err(|_| RPCError::InternalError)?
+            .ok_or(RPCError::CustomError(
+                1,
+                conf_tx_not_found_err.to_string(),
+            ))?;
 
-        let block_hash = match tx.block {
-            Some(b) => {
-                // We don't actually need the block height param. In Fulcrum
-                // it is optional and saves a database access when provided.
-                // Let's just make sure we get the same error message when an
-                // incorrect value is provided.
-                if block_height != 0 && block_height != b.height {
-                    return Err(RPCError::CustomError(
-                        1,
-                        format!(
-                            "No transaction matching the requested hash found \
-                             at height {block_height}"
-                        ),
-                    ));
-                }
-                block_height = b.height;
-                Ok(b.hash)
-            }
-            None => {
-                Err(RPCError::CustomError(1, conf_tx_not_found_err.to_string()))
-            }
-        }?;
+        // We don't actually need the block height param. In Fulcrum it is
+        // optional and saves a database access when provided. Let's just make
+        // sure we get the same error message when an incorrect value is
+        // provided.
+        if block_height != 0 && block_height != tx_block_height {
+            return Err(RPCError::CustomError(
+                1,
+                format!(
+                    "No transaction matching the requested hash found at \
+                     height {block_height}"
+                ),
+            ));
+        }
+        block_height = tx_block_height;
 
-        let txids = self.block_txids(&indexer, block_hash)?;
-        let index_in_block = txids
-            .iter()
-            .position(|&id| id == Sha256d(txid.to_bytes()))
-            .ok_or(RPCError::InternalError)?;
+        let txids = self.block_txids(&indexer, block_height)?;
+        if txids.get(index_in_block) != Some(&Sha256d(txid.to_bytes())) {
+            return Err(RPCError::InternalError);
+        }
 
         let (_root, branch) = merkle_root_and_branch(&txids, index_in_block);
         let branch: Vec<String> = branch
@@ -2682,17 +2667,13 @@ impl ChronikElectrumRPCBlockchainEndpoint {
             "No transaction at position {tx_pos} for height {block_height}"
         );
 
-        // We don't access the block txs via the indexer directly because we
-        // need all the txs, and pagination is in the way. Instead we retrieve
-        // the block hash and load the block via the bridge.
-        let block_hash = blocks
+        // Make sure the block exists, so a missing block is reported as such
+        // rather than as an internal error.
+        blocks
             .by_hash_or_height(block_height.to_string())
-            .map_err(|_| RPCError::CustomError(1, error_msg.clone()))?
-            .block_info
-            .ok_or(RPCError::InternalError)?
-            .hash;
+            .map_err(|_| RPCError::CustomError(1, error_msg.clone()))?;
 
-        let txids = self.block_txids(&indexer, block_hash)?;
+        let txids = self.block_txids(&indexer, block_height)?;
 
         if tx_pos >= txids.len() {
             return Err(RPCError::CustomError(1, error_msg));

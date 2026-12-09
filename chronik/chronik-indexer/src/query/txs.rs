@@ -11,7 +11,7 @@ use bitcoinsuite_core::{
 };
 use chronik_db::{
     db::Db,
-    io::{BlockReader, SpentByReader, TxReader},
+    io::{BlockHeight, BlockReader, SpentByReader, TxReader},
     mem::Mempool,
 };
 use chronik_plugin::data::PluginNameMap;
@@ -66,6 +66,24 @@ pub enum QueryTxError {
 }
 
 impl<'a> QueryTxs<'a> {
+    /// Query the height of the block of a confirmed tx and its position in
+    /// that block from the DB, or [`None`] if the tx isn't in the DB (unknown
+    /// or only in the mempool).
+    pub fn block_position_by_txid(
+        &self,
+        txid: &TxId,
+    ) -> Result<Option<(BlockHeight, usize)>> {
+        let tx_reader = TxReader::new(self.db)?;
+        let Some(tx_num) = tx_reader.tx_num_by_txid(txid)? else {
+            return Ok(None);
+        };
+        let block_height = tx_reader.block_height_by_tx_num(tx_num)?;
+        let first_tx_num = tx_reader
+            .first_tx_num_by_block(block_height)?
+            .ok_or(DbTxHasNoBlock(*txid))?;
+        Ok(Some((block_height, (tx_num - first_tx_num) as usize)))
+    }
+
     /// Query a tx by txid from the mempool or DB.
     pub fn tx_by_id(&self, txid: TxId) -> Result<proto::Tx> {
         let is_final_preconsensus = self

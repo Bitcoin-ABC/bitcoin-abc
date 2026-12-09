@@ -633,6 +633,16 @@ class ChronikElectrumBlockchain(BitcoinTestFramework):
     def test_transaction_get_merkle(self):
         for _ in range(42):
             self.wallet.send_self_transfer(from_node=self.node)
+        # A tx that is only in the mempool has no merkle proof yet
+        assert_equal(
+            self.client.blockchain.transaction.get_merkle(
+                self.node.getrawmempool()[0]
+            ).error,
+            {
+                "code": 1,
+                "message": "No confirmed transaction matching the requested hash was found",
+            },
+        )
         block_hash = self.generate(self.node, 1)[0]
         block_info = self.node.getblock(block_hash)
         height = block_info["height"]
