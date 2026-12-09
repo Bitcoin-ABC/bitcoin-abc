@@ -361,6 +361,9 @@ builds:
             - - all
               - install
               - install-secp256k1
+            # The leveldb tests have timing-sensitive tests that can fail when
+            # the machine is overloaded, so don't run them in parallel.
+            - - check-leveldb
             - - check-all
               - check-upgrade-activated
         templates:

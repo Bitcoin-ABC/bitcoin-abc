@@ -15,7 +15,11 @@
 # - Disabled clang-tidy for leveldb target to avoid issues with 3rd party code
 # - Keep the -Werror flag private and only apply to thread safety (looks like an
 #   upstream bug)
-# - Add leveldb tests to the check-leveldb and check-all targets
+# - Add leveldb tests to the check-leveldb target
+
+# Note that check-leveldb is not part of check-all because DBTest.HiddenValuesAreRemoved
+# is flaky when run in parallel with other tests. The test logic is timing
+# sensitive and can fail when the machine's CPU are oversubscribed.
 
 cmake_minimum_required(VERSION 3.18)
 # Keep the version below in sync with the one in db.h
@@ -294,7 +298,6 @@ if(LEVELDB_BUILD_TESTS)
 		"${CMAKE_CTEST_COMMAND}"
 		--output-on-failure
   )
-  add_dependencies(check-all check-leveldb)
 
   function(leveldb_test test_file)
     get_filename_component(test_target_name "${test_file}" NAME_WE)
