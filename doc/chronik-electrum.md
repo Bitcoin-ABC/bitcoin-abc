@@ -153,6 +153,14 @@ this timer: clients must send an RPC (typically `server.ping`) to stay
 connected. Electrum ABC pings every 5 minutes by default, so normal clients are
 unaffected. Closing an idle session also releases any outstanding subscriptions.
 
+## Error codes
+
+In addition to the standard JSON-RPC error codes, Chronik Electrum returns the following application error codes:
+ - `1`: generic error, e.g. an invalid address or a transaction rejected by the mempool.
+ - `100`: the transaction history of the script hash exceeds the `-chronikelectrummaxhistory` limit.
+   It is returned by the `blockchain.scripthash.get_history` and `blockchain.scripthash.subscribe` endpoints and their `blockchain.address.*` equivalents.
+   For `get_history`, the limit applies to the requested block height range, so the history can still be fetched in smaller ranges.
+
 ## Limitations
 
  - Only eCash addresses (with or without a prefix) are supported by the `blockchain.address.*` endpoints.

@@ -80,6 +80,13 @@ pub const ELECTRUM_PROTOCOL_MIN_VERSION: &str = "1.4";
 /// Maximum protocol version implemented by this server
 pub const ELECTRUM_PROTOCOL_MAX_VERSION: &str = "1.5.2";
 
+// Fulcrum's application error codes are 1 (bad request), 2 (daemon error),
+// 3 (excessive flood) and 4 (subscription limit exceeded).
+
+/// Error code returned when the requested transaction history of a script hash
+/// exceeds -chronikelectrummaxhistory.
+const ELECTRUM_HISTORY_TOO_LARGE_ERROR_CODE: i32 = 100;
+
 /// Chronik Electrum protocol
 #[derive(Clone, Copy, Debug)]
 pub enum ChronikElectrumProtocol {
@@ -1377,7 +1384,7 @@ fn history_too_large_error(
     max_history: usize,
 ) -> RPCError {
     RPCError::CustomError(
-        1,
+        ELECTRUM_HISTORY_TOO_LARGE_ERROR_CODE,
         format!(
             "transaction history for scripthash {} exceeds limit \
              ({max_history})",

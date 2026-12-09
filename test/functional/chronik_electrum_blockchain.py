@@ -1553,13 +1553,13 @@ class ChronikElectrumBlockchain(BitcoinTestFramework):
 
         # The next transaction makes the tx history too long.
         add_unconfirmed_transaction(amount=777, fee=998)
-        msg = f"transaction history for scripthash {scripthash} exceeds limit ({history_len + 1})"
+        history_too_large_error = {
+            "code": 100,
+            "message": f"transaction history for scripthash {scripthash} exceeds limit ({history_len + 1})",
+        }
         assert_equal(
             self.client.blockchain.scripthash.get_history(scripthash).error,
-            {
-                "code": 1,
-                "message": msg,
-            },
+            history_too_large_error,
         )
         # The history can still be fetched in smaller block height ranges, e.g.
         # without the mempool txs.
@@ -1605,11 +1605,14 @@ class ChronikElectrumBlockchain(BitcoinTestFramework):
         assert_equal(len(self.node.getrawmempool()), 0)
         confirmed += unconfirmed
         unconfirmed = 0
+        tip = self.node.getblockcount()
         for error in (
             self.client.blockchain.scripthash.get_history(scripthash).error,
+            # A block height range covering the full history is rejected too
+            self.client.blockchain.scripthash.get_history(scripthash, 0, tip + 1).error,
             self.client.blockchain.scripthash.subscribe(scripthash).error,
         ):
-            assert_equal(error, {"code": 1, "message": msg})
+            assert_equal(error, history_too_large_error)
         assert_equal(
             self.client.blockchain.scripthash.get_balance(scripthash).result,
             {

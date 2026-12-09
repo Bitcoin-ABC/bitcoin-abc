@@ -18,3 +18,6 @@ This release includes the following features and fixes:
    `-chronikelectrummaxhistory` limit applies to the number of transactions in the
    requested range. The server now supports the Electrum Cash protocol up to version
    1.5.2, and negotiates the highest version supported by both the client and the server.
+ - The Chronik Electrum endpoints now return the dedicated error code 100,
+   instead of the generic error code 1, when the transaction history of the
+   script hash exceeds the `-chronikelectrummaxhistory` limit.
