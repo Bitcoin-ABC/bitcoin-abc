@@ -734,7 +734,8 @@ static RPCHelpMan getavalancheinfo() {
                 const bool verified = avalanche.withPeerManager(
                     [&](const avalanche::PeerManager &pm) {
                         const avalanche::ProofId &proofid = localProof->getId();
-                        return pm.isBoundToPeer(proofid);
+                        return pm.isBoundToPeer(proofid) &&
+                               !pm.isInvalid(proofid);
                     });
                 local.pushKV("verified", verified);
                 const bool sharing = avalanche.canShareLocalProof();

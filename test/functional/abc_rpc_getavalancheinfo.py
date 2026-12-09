@@ -895,19 +895,20 @@ class GetAvalancheInfoTest(BitcoinTestFramework):
         # We can't know exactly how many proofs got finalized at this point and don't
         # want to wait for all of them, so exclude finalized_proof_count from the
         # comparison.
+        expected_local = {
+            "verified": False,
+            "verification_status": "avalanche-invalidated",
+            "proofid": uint256_hex(proof.proofid),
+            "limited_proofid": uint256_hex(proof.limited_proofid),
+            "master": privkey.get_pubkey().get_bytes().hex(),
+            "stake_amount": coinbase_amount,
+            "payout_address": ADDRESS_ECREG_UNSPENDABLE,
+        }
         assert_dicts_almost_equal(
             node.getavalancheinfo(),
             {
                 "ready_to_poll": True,
-                "local": {
-                    "verified": False,
-                    "verification_status": "avalanche-invalidated",
-                    "proofid": uint256_hex(proof.proofid),
-                    "limited_proofid": uint256_hex(proof.limited_proofid),
-                    "master": privkey.get_pubkey().get_bytes().hex(),
-                    "stake_amount": coinbase_amount,
-                    "payout_address": ADDRESS_ECREG_UNSPENDABLE,
-                },
+                "local": expected_local,
                 "network": {
                     "proof_count": QUORUM_NODE_COUNT,
                     "connected_proof_count": QUORUM_NODE_COUNT,
@@ -925,6 +926,11 @@ class GetAvalancheInfoTest(BitcoinTestFramework):
             },
             exclude_path=["network", "finalized_proof_count"],
         )
+
+        # Mining a block re-registers the local proof even though it remains
+        # avalanche-invalidated. The RPC must keep reporting that status.
+        self.generate(node, 1)
+        assert_equal(node.getavalancheinfo()["local"], expected_local)
 
 
 if __name__ == "__main__":

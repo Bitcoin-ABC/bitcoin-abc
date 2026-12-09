@@ -21,3 +21,5 @@ This release includes the following features and fixes:
  - The Chronik Electrum endpoints now return the dedicated error code 100,
    instead of the generic error code 1, when the transaction history of the
    script hash exceeds the `-chronikelectrummaxhistory` limit.
+ - Fixed a bug where `getavalancheinfo` could report `local.verified: true`
+   after the local proof had been invalidated by Avalanche vote.
