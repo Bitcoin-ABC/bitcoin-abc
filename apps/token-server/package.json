@@ -47,7 +47,7 @@
         "typescript": "^5.9.3"
     },
     "dependencies": {
-        "axios": "^1.18.0",
+        "axios": "^1.22.0",
         "bip32": "^4.0.0",
         "bip39": "^3.1.0",
         "chronik-client": "workspace:^",
