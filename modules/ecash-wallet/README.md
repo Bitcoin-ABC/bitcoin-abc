@@ -432,3 +432,7 @@ Requires Chronik's `POST /script/batch/summary` endpoint (**Chronik server >= 0.
 # 6.2.8 [D21269](https://reviews.bitcoinabc.org/D21269)
 
 - Commit the sender pubkey hash in p2sh input-data prep scripts, and reject an oversized prep script or Tx2 OP_RETURN before building the prep transaction
+
+# 6.2.9 [D21340](https://reviews.bitcoinabc.org/D21340)
+
+- Patch bump to catch the latest `ecash-lib`

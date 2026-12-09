@@ -455,3 +455,7 @@ Running from `bitcoin-abc/modules/ecash-agora` if your build dir is `bitcoin-abc
 ### 4.2.17 [D21269](https://reviews.bitcoinabc.org/D21269)
 
 - Patch bump to catch the latest `ecash-wallet`
+
+### 4.2.18 [D21340](https://reviews.bitcoinabc.org/D21340)
+
+- Patch bump to catch the latest `ecash-lib` and `ecash-wallet`
