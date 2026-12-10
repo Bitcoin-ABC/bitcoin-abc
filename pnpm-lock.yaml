@@ -940,28 +940,28 @@ importers:
         version: 8.0.0
       '@capacitor-community/sqlite':
         specifier: ^8.1.0
-        version: 8.1.0(@capacitor/core@8.4.2)
+        version: 8.1.0(@capacitor/core@8.6.3)
       '@capacitor-firebase/messaging':
         specifier: ^8.3.0
-        version: 8.3.0(@capacitor/core@8.4.2)(firebase@12.16.0)
+        version: 8.3.0(@capacitor/core@8.6.3)(firebase@12.16.0)
       '@capacitor/android':
-        specifier: ^8.4.2
-        version: 8.4.2(@capacitor/core@8.4.2)
+        specifier: ^8.6.3
+        version: 8.6.3(@capacitor/core@8.6.3)
       '@capacitor/app':
         specifier: ^8.1.1
-        version: 8.1.1(@capacitor/core@8.4.2)
+        version: 8.1.1(@capacitor/core@8.6.3)
       '@capacitor/app-launcher':
         specifier: ^8.0.1
-        version: 8.0.1(@capacitor/core@8.4.2)
+        version: 8.0.1(@capacitor/core@8.6.3)
       '@capacitor/barcode-scanner':
         specifier: ^3.1.0
-        version: 3.1.0(@capacitor/core@8.4.2)
+        version: 3.1.0(@capacitor/core@8.6.3)
       '@capacitor/core':
-        specifier: ^8.4.2
-        version: 8.4.2
+        specifier: ^8.6.3
+        version: 8.6.3
       '@capacitor/ios':
-        specifier: ^8.4.2
-        version: 8.4.2(@capacitor/core@8.4.2)
+        specifier: ^8.6.3
+        version: 8.6.3(@capacitor/core@8.6.3)
       b58-ts:
         specifier: workspace:^
         version: link:../modules/b58-ts
@@ -1051,8 +1051,8 @@ importers:
         specifier: ^7.26.0
         version: 7.28.5(@babel/core@7.29.13(supports-color@5.5.0))(supports-color@5.5.0)
       '@capacitor/cli':
-        specifier: ^8.4.2
-        version: 8.4.2(supports-color@5.5.0)
+        specifier: ^8.6.3
+        version: 8.6.3(supports-color@5.5.0)
       '@rollup/plugin-commonjs':
         specifier: ^29.0.0
         version: 29.0.2(rollup@4.60.1)
@@ -2980,10 +2980,10 @@ packages:
       firebase:
         optional: true
 
-  '@capacitor/android@8.4.2':
-    resolution: {integrity: sha512-bzf8XZ9C+ePgOQ+e+T0fnhHGH4aCNY494vvSQIF5w4AY07RwEmkFqZs1678DDSMH0hLSQpxEwXGFNUVcXO6bBA==}
+  '@capacitor/android@8.6.3':
+    resolution: {integrity: sha512-hTRLGYBUr7UoFSvn+1dnTwgPV7q0FgcTAVA6Y2i0wYzEkq3vR3oSaIs6ERO8WiqeIAupbbL74iG3OwM7BA1bcQ==}
     peerDependencies:
-      '@capacitor/core': ^8.4.0
+      '@capacitor/core': ^8.6.0
 
   '@capacitor/app-launcher@8.0.1':
     resolution: {integrity: sha512-23D8zi74sn7kxvISix8qYwgqdxGJN+4NImcNGvHen98LB1zb4eZfkJvFvp7pwntxGw4OjIE7yuf4wbzZxQHpog==}
@@ -3000,18 +3000,18 @@ packages:
     peerDependencies:
       '@capacitor/core': '>=8.0.0'
 
-  '@capacitor/cli@8.4.2':
-    resolution: {integrity: sha512-hE4HmpMdr5T8eQ++kGa1BKkdG2JLEvo1y1cj1kmFK78VB9dBp538oe1EZvzwupNGOl0ZueALotzL5wcXRD9w1Q==}
+  '@capacitor/cli@8.6.3':
+    resolution: {integrity: sha512-HBZ5mb9CNv5TzEW+vjB3aWKi7JIZRb7ExxsVaH/OLd19qXlarWxc2vUXAKtM6Zl2LmTb/rX8hN1q1BvwO7gb7w==}
     engines: {node: '>=22.0.0'}
     hasBin: true
 
-  '@capacitor/core@8.4.2':
-    resolution: {integrity: sha512-fQPRb3JXRaU2pnufDUvqOjhsrYxDQeFRZyaj/sHydIUxD2NxOGHKMpmKUdI+U4OOmKuGZyvRpi7TSJU+7Bjbmg==}
+  '@capacitor/core@8.6.3':
+    resolution: {integrity: sha512-WJ/DM2OTriEED5sI4jUyJU0NL3QJ/YenS2+SepW/nghMA5ixFJhm8NqGWdqDYYg+eRtJkjD8PcXtIxy4zTP0PA==}
 
-  '@capacitor/ios@8.4.2':
-    resolution: {integrity: sha512-ClVzIjK++yRjsRPOpdEzhsZfbHfoEc0f4M6vD0v7sWh0qcoF6NkxNAeHpWTn4OPJpJfpGGoYsq+IfEHrYyBiWA==}
+  '@capacitor/ios@8.6.3':
+    resolution: {integrity: sha512-6J51zrE2pjH5SuQJ7n8WfffDGKeK1N504cydhxiuY5R0gfndyIajnhmhPlyA6BYKXObVC3ylwXPBdwFiInGvTA==}
     peerDependencies:
-      '@capacitor/core': ^8.4.0
+      '@capacitor/core': ^8.6.0
 
   '@capacitor/keyboard@8.0.5':
     resolution: {integrity: sha512-oFXygC4eKYA5l2MdpTR06L2M/4x6e2SLD5yS1T9+UBDKTkzyvhWKEhbYLUaTIBPpLKqlfGudJw1X73S1H9eUzQ==}
@@ -7306,6 +7306,13 @@ packages:
 
   boolbase@1.0.0:
     resolution: {integrity: sha512-JZOSA7Mo9sNGB8+UjSgzdLtokWAky1zbztM3WRLCbZ70/3cTANmQmOdR7y2g+J0e2WXywy1yS468tY+IruqEww==}
+
+  bplist-creator@0.1.0:
+    resolution: {integrity: sha512-sXaHZicyEEmY86WyueLTQesbeoH/mquvarJaQNbjuOQO+7gbFcDEWqKmcWA4cOTLzFlfgvkiVxolk1k5bBIpmg==}
+
+  bplist-parser@0.3.1:
+    resolution: {integrity: sha512-PyJxiNtA5T2PlLIeBot4lbp7rj4OadzjnMZD/G5zuBNt8ei/yCU7+wW0h2bag9vr8c+/WuRWmSxbqAl9hL1rBA==}
+    engines: {node: '>= 5.10.0'}
 
   bplist-parser@0.3.2:
     resolution: {integrity: sha512-apC2+fspHGI3mMKj+dGevkGo/tCqVB8jMb6i+OX+E29p0Iposz07fABkRIfVUPNd5A5VbuOz1bZbnmkKLYF+wQ==}
@@ -12995,6 +13002,9 @@ packages:
     resolution: {integrity: sha512-bzyZ1e88w9O1iNJbKnOlvYTrWPDl46O1bG0D3XInv+9tkPrxrN8jUUTiFlDkkmKWgn1M6CfIA13SuGqOa9Korw==}
     engines: {node: '>=14'}
 
+  simple-plist@1.3.1:
+    resolution: {integrity: sha512-iMSw5i0XseMnrhtIzRb7XpQEXepa9xhWxGUojHBL43SIpQuDQkh3Wpy67ZbDzZVr6EKxvwVChnVpdl8hEVLDiw==}
+
   sinon@22.1.0:
     resolution: {integrity: sha512-n1ajF2rBWMTtEwbKcw4UdFg4nCnDdq/U6RDoxtOd7oapOlRoJ5ynwFx60owROyhDpA9QhMZi0pCO/xtmwFjG7w==}
 
@@ -13148,6 +13158,10 @@ packages:
 
   stream-browserify@3.0.0:
     resolution: {integrity: sha512-H73RAHsVBapbim0tU2JwwOiXUj+fikfiaoYAKHF3VJfA0pe2BCzkhAHBlLG6REzE+2WNZcxOXjK7lkso+9euLA==}
+
+  stream-buffers@2.2.0:
+    resolution: {integrity: sha512-uyQK/mx5QjHun80FLJTfaWE7JtwfRMKBLkMne6udYOmvH0CawotVa7TfgYHzAnpphn4+TweIx1QKMnRIbipmUg==}
+    engines: {node: '>= 0.10.0'}
 
   stream-events@1.0.5:
     resolution: {integrity: sha512-E1GUzBSgvct8Jsb3v2X15pjzN1tYebtbLaMg+eBOUOAxgbLoSbT2NS91ckc5lJD1KfLjId+jXJRgo0qnV5Nerg==}
@@ -14313,6 +14327,10 @@ packages:
     resolution: {integrity: sha512-h3Fbisa2nKGPxCpm89Hk33lBLsnaGBvctQopaBSOW/uIs6FTe1ATyAnKFJrzVs9vpGdsTe73WF3V4lIsk4Gacw==}
     engines: {node: '>=18'}
 
+  xcode@4.0.0:
+    resolution: {integrity: sha512-dDaoWzc9EP2fp9FS9PVZUkyvFxY4y1TOV9pcKaKLk++Ei/qb97XDFEVP7GnW7Osii/TzVABJ0jq2F+9/lq0TVA==}
+    engines: {node: '>=14.17.0'}
+
   xdg-app-paths@5.1.0:
     resolution: {integrity: sha512-RAQ3WkPf4KTU1A8RtFx3gWywzVKe00tfOPFfl2NDGqbIFENQO4kqAJp7mhQjNj/33W5x5hiWWUdyfPq/5SU3QA==}
     engines: {node: '>=6'}
@@ -14466,18 +14484,18 @@ snapshots:
 
   '@aparajita/capacitor-biometric-auth@10.0.0':
     dependencies:
-      '@capacitor/android': 8.4.2(@capacitor/core@8.4.2)
-      '@capacitor/app': 8.1.1(@capacitor/core@8.4.2)
-      '@capacitor/core': 8.4.2
-      '@capacitor/ios': 8.4.2(@capacitor/core@8.4.2)
+      '@capacitor/android': 8.6.3(@capacitor/core@8.6.3)
+      '@capacitor/app': 8.1.1(@capacitor/core@8.6.3)
+      '@capacitor/core': 8.6.3
+      '@capacitor/ios': 8.6.3(@capacitor/core@8.6.3)
 
   '@aparajita/capacitor-secure-storage@8.0.0':
     dependencies:
-      '@capacitor/android': 8.4.2(@capacitor/core@8.4.2)
-      '@capacitor/app': 8.1.1(@capacitor/core@8.4.2)
-      '@capacitor/core': 8.4.2
-      '@capacitor/ios': 8.4.2(@capacitor/core@8.4.2)
-      '@capacitor/keyboard': 8.0.5(@capacitor/core@8.4.2)
+      '@capacitor/android': 8.6.3(@capacitor/core@8.6.3)
+      '@capacitor/app': 8.1.1(@capacitor/core@8.6.3)
+      '@capacitor/core': 8.6.3
+      '@capacitor/ios': 8.6.3(@capacitor/core@8.6.3)
+      '@capacitor/keyboard': 8.0.5(@capacitor/core@8.6.3)
 
   '@asamuzakjp/css-color@3.2.0':
     dependencies:
@@ -16619,35 +16637,35 @@ snapshots:
 
   '@bytecodealliance/preview2-shim@0.17.6': {}
 
-  '@capacitor-community/sqlite@8.1.0(@capacitor/core@8.4.2)':
+  '@capacitor-community/sqlite@8.1.0(@capacitor/core@8.6.3)':
     dependencies:
-      '@capacitor/core': 8.4.2
+      '@capacitor/core': 8.6.3
       jeep-sqlite: 2.8.0
 
-  '@capacitor-firebase/messaging@8.3.0(@capacitor/core@8.4.2)(firebase@12.16.0)':
+  '@capacitor-firebase/messaging@8.3.0(@capacitor/core@8.6.3)(firebase@12.16.0)':
     dependencies:
-      '@capacitor/core': 8.4.2
+      '@capacitor/core': 8.6.3
     optionalDependencies:
       firebase: 12.16.0
 
-  '@capacitor/android@8.4.2(@capacitor/core@8.4.2)':
+  '@capacitor/android@8.6.3(@capacitor/core@8.6.3)':
     dependencies:
-      '@capacitor/core': 8.4.2
+      '@capacitor/core': 8.6.3
 
-  '@capacitor/app-launcher@8.0.1(@capacitor/core@8.4.2)':
+  '@capacitor/app-launcher@8.0.1(@capacitor/core@8.6.3)':
     dependencies:
-      '@capacitor/core': 8.4.2
+      '@capacitor/core': 8.6.3
 
-  '@capacitor/app@8.1.1(@capacitor/core@8.4.2)':
+  '@capacitor/app@8.1.1(@capacitor/core@8.6.3)':
     dependencies:
-      '@capacitor/core': 8.4.2
+      '@capacitor/core': 8.6.3
 
-  '@capacitor/barcode-scanner@3.1.0(@capacitor/core@8.4.2)':
+  '@capacitor/barcode-scanner@3.1.0(@capacitor/core@8.6.3)':
     dependencies:
-      '@capacitor/core': 8.4.2
+      '@capacitor/core': 8.6.3
       html5-qrcode: 2.3.8
 
-  '@capacitor/cli@8.4.2(supports-color@5.5.0)':
+  '@capacitor/cli@8.6.3(supports-color@5.5.0)':
     dependencies:
       '@ionic/cli-framework-output': 2.2.8(supports-color@5.5.0)
       '@ionic/utils-subprocess': 3.0.1(supports-color@5.5.0)
@@ -16662,24 +16680,25 @@ snapshots:
       plist: 3.1.1
       prompts: 2.4.2
       rimraf: 6.1.3
-      semver: 7.7.4
+      semver: 7.8.5
       tar: 7.5.22
       tslib: 2.8.1
+      xcode: 4.0.0
       xml2js: 0.6.2
     transitivePeerDependencies:
       - supports-color
 
-  '@capacitor/core@8.4.2':
+  '@capacitor/core@8.6.3':
     dependencies:
       tslib: 2.8.1
 
-  '@capacitor/ios@8.4.2(@capacitor/core@8.4.2)':
+  '@capacitor/ios@8.6.3(@capacitor/core@8.6.3)':
     dependencies:
-      '@capacitor/core': 8.4.2
+      '@capacitor/core': 8.6.3
 
-  '@capacitor/keyboard@8.0.5(@capacitor/core@8.4.2)':
+  '@capacitor/keyboard@8.0.5(@capacitor/core@8.6.3)':
     dependencies:
-      '@capacitor/core': 8.4.2
+      '@capacitor/core': 8.6.3
 
   '@colors/colors@1.6.0': {}
 
@@ -22088,6 +22107,14 @@ snapshots:
       multicast-dns: 7.2.5
 
   boolbase@1.0.0: {}
+
+  bplist-creator@0.1.0:
+    dependencies:
+      stream-buffers: 2.2.0
+
+  bplist-parser@0.3.1:
+    dependencies:
+      big-integer: 1.6.52
 
   bplist-parser@0.3.2:
     dependencies:
@@ -30317,6 +30344,12 @@ snapshots:
 
   signal-exit@4.1.0: {}
 
+  simple-plist@1.3.1:
+    dependencies:
+      bplist-creator: 0.1.0
+      bplist-parser: 0.3.1
+      plist: 3.1.1
+
   sinon@22.1.0:
     dependencies:
       '@sinonjs/commons': 3.0.1
@@ -30509,6 +30542,8 @@ snapshots:
     dependencies:
       inherits: 2.0.4
       readable-stream: 3.6.2
+
+  stream-buffers@2.2.0: {}
 
   stream-events@1.0.5:
     dependencies:
@@ -32060,6 +32095,10 @@ snapshots:
   wsl-utils@0.1.0:
     dependencies:
       is-wsl: 3.1.1
+
+  xcode@4.0.0:
+    dependencies:
+      simple-plist: 1.3.1
 
   xdg-app-paths@5.1.0:
     dependencies:
