@@ -5,8 +5,7 @@
 import assert from 'assert';
 import opReturn from '../constants/op_return';
 import unrevivedBlock from './mocks/block';
-import minersJson, { KnownMiners } from '../constants/miners';
-import minerTestFixtures from './fixtures/miners';
+import minersJson, { KnownMiners, minerData } from '../constants/miners';
 import stakerTestFixtures from './fixtures/stakers';
 import invalidatedBlocksTestFixtures from './fixtures/invalidatedBlocks';
 import { jsonReviver } from '../src/utils';
@@ -33,7 +32,6 @@ import {
     getMinerOutputScript,
     renderAppTxGroups,
     IFP_OUTPUTSCRIPT,
-    STAKING_ACTIVATION_HEIGHT,
     HeraldParsedBlock,
 } from '../src/parse';
 import appTxSamples from './mocks/appTxSamples';
@@ -622,8 +620,7 @@ describe('parse.js functions', function () {
     it('We can get the miner address from coinbase outputs', function () {
         const minerAddrVectors = [
             {
-                desc: 'We will bestGuess the staker if there are no other options',
-                blockHeight: STAKING_ACTIVATION_HEIGHT + 1,
+                desc: 'The only non-IFP output is the miner',
                 outputs: [
                     { outputScript: IFP_OUTPUTSCRIPT, sats: 2_800_000_00n },
                     { outputScript: 'staker', sats: 312_500_00n },
@@ -631,8 +628,7 @@ describe('parse.js functions', function () {
                 result: 'staker',
             },
             {
-                desc: 'We ignore the staker if there is another option',
-                blockHeight: STAKING_ACTIVATION_HEIGHT + 1,
+                desc: 'The highest non-IFP output is the miner',
                 outputs: [
                     { outputScript: IFP_OUTPUTSCRIPT, sats: 1_000_000_00n },
                     { outputScript: 'b', sats: 1_800_000_00n },
@@ -641,18 +637,24 @@ describe('parse.js functions', function () {
                 result: 'b',
             },
             {
-                desc: 'We take the staker if blockheight precedes staking rewards',
-                blockHeight: STAKING_ACTIVATION_HEIGHT - 1,
+                desc: 'A larger later output wins over an earlier one',
                 outputs: [
                     { outputScript: IFP_OUTPUTSCRIPT, sats: 1_000_000_00n },
                     { outputScript: 'staker', sats: 312_500_00n },
                     { outputScript: 'b', sats: 1_800_000_00n },
                 ],
-                result: 'staker',
+                result: 'b',
             },
             {
-                desc: 'We can handle 4 outputs i.e. #888,849',
-                blockHeight: STAKING_ACTIVATION_HEIGHT + 1,
+                desc: 'Equal amounts keep the first non-IFP output',
+                outputs: [
+                    { outputScript: 'a', sats: 5n },
+                    { outputScript: 'b', sats: 5n },
+                ],
+                result: 'a',
+            },
+            {
+                desc: 'Among several non-IFP outputs, the highest amount wins',
                 outputs: [
                     { outputScript: IFP_OUTPUTSCRIPT, sats: 1_000_018_60n },
                     {
@@ -671,44 +673,134 @@ describe('parse.js functions', function () {
                         sats: 1_803_471_05n,
                     },
                 ],
-                // NB we get the first of the 2 miner outputs
-                result: '76a9146657bcc784bfa56301962567c62feda9d1eb37ba88ac',
+                result: '76a914f4347696e02f6a0200760a01c116a3f07ebdab5088ac',
             },
         ];
         for (let i = 0; i < minerAddrVectors.length; i += 1) {
-            const { blockHeight, outputs, result } = minerAddrVectors[i];
+            const { outputs, result } = minerAddrVectors[i];
 
             assert.equal(
-                getMinerOutputScript(
-                    blockHeight,
-                    outputs as unknown as TxOutput[],
-                ),
+                getMinerOutputScript(outputs as unknown as TxOutput[]),
                 result,
             );
         }
     });
-    it('getMinerFromCoinbaseTx parses miner for all test vectors', function () {
-        for (let i = 0; i < minerTestFixtures.length; i += 1) {
-            const { parsed, coinbaseHex, payoutOutputScript } =
-                minerTestFixtures[i];
-            // Minimally mock the coinbase tx
-            const inputScript = coinbaseHex;
+    it('getMinerFromCoinbaseTx matches each listed output script', function () {
+        for (const entry of minerData.miners) {
             const outputs = [
-                { outputScript: payoutOutputScript, sats: 1_000_000_00n },
+                { outputScript: entry.outputScript, sats: 1n },
             ] as TxOutput[];
-
-            const DEFAULT_BLOCKHEIGHT = 800000;
-
             assert.strictEqual(
-                getMinerFromCoinbaseTx(
-                    inputScript,
-                    outputs,
-                    miners,
-                    DEFAULT_BLOCKHEIGHT,
-                ),
-                parsed,
+                getMinerFromCoinbaseTx('00', outputs, miners),
+                entry.miner,
+                entry.miner,
             );
         }
+    });
+    it('getMinerFromCoinbaseTx matches each coinbase fragment surrounded by garbage', function () {
+        const prefix = Buffer.from('garbage-prefix');
+        const suffix = Buffer.from('garbage-suffix');
+        const outputs = [
+            {
+                outputScript:
+                    '76a914000000000000000000000000000000000000000088ac',
+                sats: 1n,
+            },
+        ] as TxOutput[];
+        for (const entry of minerData.miners) {
+            if (typeof entry.coinbaseHexFragment !== 'string') {
+                continue;
+            }
+            const coinbaseHex = Buffer.concat([
+                prefix,
+                Buffer.from(entry.coinbaseHexFragment, 'hex'),
+                suffix,
+            ]).toString('hex');
+            assert.strictEqual(
+                getMinerFromCoinbaseTx(coinbaseHex, outputs, miners),
+                entry.miner,
+                entry.miner,
+            );
+        }
+    });
+    it('getMinerFromCoinbaseTx handles unknown, ViaBTC, and CK Pool names', function () {
+        const unknownAddress = [
+            {
+                outputScript:
+                    '76a914ce8c8cf69a922a607e8e03e27ec014fbc24882e088ac',
+                sats: 50n,
+            },
+            { outputScript: IFP_OUTPUTSCRIPT, sats: 1000n },
+        ] as TxOutput[];
+        assert.strictEqual(
+            getMinerFromCoinbaseTx('00', unknownAddress, miners),
+            'unknown, ...863u',
+        );
+
+        const notAnAddress = [{ outputScript: '6a', sats: 1n }] as TxOutput[];
+        assert.strictEqual(
+            getMinerFromCoinbaseTx('00', notAnAddress, miners),
+            'unknown',
+        );
+
+        const otherOutput = [
+            {
+                outputScript:
+                    '76a914000000000000000000000000000000000000000088ac',
+                sats: 1n,
+            },
+        ] as TxOutput[];
+        const viaBtcHex = Buffer.from(
+            '/ViaBTC/Mined by zuberjawan/',
+            'ascii',
+        ).toString('hex');
+        assert.strictEqual(
+            getMinerFromCoinbaseTx(viaBtcHex, otherOutput, miners),
+            'ViaBTC, Mined by zuberjawan',
+        );
+
+        const viaBtcScript = [
+            {
+                outputScript:
+                    '76a914f1c075a01882ae0972f95d3a4177c86c852b7d9188ac',
+                sats: 1n,
+            },
+        ] as TxOutput[];
+        assert.strictEqual(
+            getMinerFromCoinbaseTx(
+                Buffer.from('DoctorMiner', 'ascii').toString('hex'),
+                viaBtcScript,
+                miners,
+            ),
+            'ViaBTC',
+        );
+
+        const ckPool = (text: string) =>
+            Buffer.from(`ckpool/${text}/`, 'ascii').toString('hex');
+        assert.strictEqual(
+            getMinerFromCoinbaseTx(
+                ckPool('mined by TinyChipHub'),
+                otherOutput,
+                miners,
+            ),
+            'CK Pool, mined by TinyChipHub',
+        );
+        assert.strictEqual(
+            getMinerFromCoinbaseTx(
+                ckPool('mined by IceBerg'),
+                otherOutput,
+                miners,
+            ),
+            'IceBerg',
+        );
+        assert.strictEqual(
+            getMinerFromCoinbaseTx(
+                ckPool('mined by iceberg'),
+                otherOutput,
+                miners,
+            ),
+            'iceberg',
+        );
     });
     it('guessRejectReason returns the expected guess for all test vectors', async function () {
         for (let i = 0; i < invalidatedBlocksTestFixtures.length; i += 1) {

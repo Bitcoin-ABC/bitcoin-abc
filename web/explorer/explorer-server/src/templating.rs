@@ -33,6 +33,7 @@ pub struct BlockTemplate<'a> {
     pub timestamp: DateTime<chrono::Utc>,
     pub difficulty: f64,
     pub coinbase_data: Vec<u8>,
+    pub coinbase_outputs: Vec<bitcoinsuite_chronik_client::proto::TxOutput>,
     pub best_height: i32,
     pub network_selector: bool,
     pub hashes: FileHashes,

@@ -443,7 +443,9 @@ impl Server {
         let difficulty = calculate_block_difficulty(block_info.n_bits);
         let timestamp =
             Utc.timestamp_nanos(block_info.timestamp * 1_000_000_000);
-        let coinbase_data = block_txs.txs[0].inputs[0].input_script.clone();
+        let coinbase_tx = &block_txs.txs[0];
+        let coinbase_data = coinbase_tx.inputs[0].input_script.clone();
+        let coinbase_outputs = coinbase_tx.outputs.clone();
 
         let block_template = BlockTemplate {
             block_hex,
@@ -451,6 +453,7 @@ impl Server {
             timestamp,
             difficulty,
             coinbase_data,
+            coinbase_outputs,
             best_height,
             network_selector: self.network_selector,
             hashes: *FileHashes::get()?,

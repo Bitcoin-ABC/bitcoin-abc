@@ -97,6 +97,8 @@ COPY modules/ecash-agora/ ./modules/ecash-agora/
 COPY modules/mock-chronik-client/ ./modules/mock-chronik-client/
 COPY modules/ecash-price/ ./modules/ecash-price/
 COPY apps/ecash-herald/ ./apps/ecash-herald/
+# Shared miner table. dist/constants/miners.js walks up to /app/data.
+COPY data/miners.json ./data/miners.json
 
 # Install dependencies for local modules first
 RUN pnpm install --frozen-lockfile --offline --filter b58-ts...

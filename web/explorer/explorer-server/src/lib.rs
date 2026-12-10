@@ -7,6 +7,7 @@ mod blockchain;
 pub mod chain;
 pub mod config;
 pub mod file_hashes;
+mod miner;
 pub mod server;
 pub mod server_error;
 pub mod server_http;

@@ -203,69 +203,32 @@ export const getStakerFromCoinbaseTx = (
     return false;
 };
 
-export const getMinerOutputScript = (
-    blockHeight: number,
-    coinbaseOutputs: TxOutput[],
-): string => {
-    let hasStakingRwd = true;
-    if (blockHeight < STAKING_ACTIVATION_HEIGHT) {
-        // Do not parse for staking rwds if they are not expected to exist
-        hasStakingRwd = false;
-    }
-
-    const totalCoinbaseSats = coinbaseOutputs
-        .map(output => output.sats)
-        .reduce((prev, curr) => prev + curr, 0n);
-
-    let bestGuess;
-
-    // Test each outputScript for the miner
+/**
+ * Miner payout script: skip the IFP output and take the highest amount left.
+ * A staking reward is smaller than the miner payout, so it loses on amount.
+ */
+export const getMinerOutputScript = (coinbaseOutputs: TxOutput[]): string => {
+    let bestScript: string | undefined;
+    let bestSats = -1n;
     for (const output of coinbaseOutputs) {
         if (output.outputScript === IFP_OUTPUTSCRIPT) {
-            // We know the IFP output is not the miner
             continue;
         }
-        // Everything but the IFP_OUTPUTSCRIPT is a bestguess
-        bestGuess = output.outputScript;
-
-        if (hasStakingRwd) {
-            // Check for staking reward output if we know there will be one
-            const thisValue = output.sats;
-            const minStakerValue =
-                (totalCoinbaseSats * STAKING_REWARDS_PERCENT) / 100n;
-
-            // In practice, the staking reward will almost always be the one that is exactly 10% of totalCoinbaseSats
-            // Use a STAKER_PERCENT_PADDING range to exclude miner and ifp outputs
-            const STAKER_PERCENT_PADDING = 1n;
-            const assumedMaxStakerValue =
-                (totalCoinbaseSats *
-                    (STAKING_REWARDS_PERCENT + STAKER_PERCENT_PADDING)) /
-                100n;
-            if (
-                thisValue >= minStakerValue &&
-                thisValue <= assumedMaxStakerValue
-            ) {
-                // Very likely this is a staking reward and not a miner output
-                continue;
-            }
+        if (bestScript === undefined || output.sats > bestSats) {
+            bestScript = output.outputScript;
+            bestSats = output.sats;
         }
-
-        // If it is not the IFP or the staker, it is (probably) the miner
-        // Note we may have more than one miner output
-        // This function picks the first non-IFP non-staker as "the" miner
-        return output.outputScript;
     }
-
-    // If for some reason we fail to parse, return the last addr we check that was not the IFP
-    // NB bestGuess will always be defined unless a coinbase tx only sends outputs to the IFP address
-    return bestGuess!;
+    if (bestScript === undefined) {
+        throw new Error('No miner output');
+    }
+    return bestScript;
 };
 
 export const getMinerFromCoinbaseTx = (
     coinbaseScriptsig: string,
     coinbaseOutputs: TxOutput[],
     knownMiners: KnownMiners,
-    blockHeight: number,
 ): string => {
     // When you find the miner, minerInfo will come from knownMiners
     let minerInfo: boolean | MinerInfo = false;
@@ -298,10 +261,7 @@ export const getMinerFromCoinbaseTx = (
         // We're still unable to identify the miner, so resort to
         // indentifying by the last chars of the payout address.
         try {
-            const minerAddress = getMinerOutputScript(
-                blockHeight,
-                coinbaseOutputs,
-            );
+            const minerAddress = getMinerOutputScript(coinbaseOutputs);
             return `unknown, ...${encodeOutputScript(minerAddress).slice(-4)}`;
         } catch (err) {
             console.error(`Error determining miner address`, err);
@@ -310,67 +270,42 @@ export const getMinerFromCoinbaseTx = (
         }
     }
 
-    // If you have found the miner, parse coinbase hex for additional info
-    switch (minerInfo.miner) {
-        // This is available for ViaBTC and CK Pool
-        // Use a switch statement to easily support adding future miners
-        case 'ViaBTC':
-        // Intentional fall-through so ViaBTC and CKPool have same parsing
-        // es-lint ignore no-fallthrough
-        case 'CK Pool': {
-            if (minerInfo.coinbaseHexFragment === undefined) {
-                return minerInfo.miner;
-            }
+    // parseMinedBy is set for ViaBTC and CK Pool. The interesting info is
+    // between '/' characters, i.e. /Mined by 260786/. In hex, '/' is 2f.
+    if (minerInfo.parseMinedBy && minerInfo.coinbaseHexFragment !== undefined) {
+        const infoHexParts = coinbaseScriptsig.split('2f');
 
-            /* For ViaBTC, the interesting info is between '/' characters
-             * i.e. /Mined by 260786/
-             * In ascii, these are encoded with '2f'
-             */
-            const infoHexParts = coinbaseScriptsig.split('2f');
-
-            // Because the characters before and after the info we are looking for could also
-            // contain '2f', we need to find the right part
-
-            // The right part is the one that comes immediately after coinbaseHexFragment
-            let infoAscii = '';
-            for (let i = 0; i < infoHexParts.length; i += 1) {
-                if (infoHexParts[i].includes(minerInfo.coinbaseHexFragment)) {
-                    // We want the next one, if it exists
-                    if (i + 1 < infoHexParts.length) {
-                        infoAscii = Buffer.from(
-                            infoHexParts[i + 1],
-                            'hex',
-                        ).toString('ascii');
-                    }
-                    break;
+        // The characters before and after the info can also contain 2f.
+        // The right part is the one that comes immediately after the fragment.
+        let infoAscii = '';
+        for (let i = 0; i < infoHexParts.length; i += 1) {
+            if (infoHexParts[i].includes(minerInfo.coinbaseHexFragment)) {
+                if (i + 1 < infoHexParts.length) {
+                    infoAscii = Buffer.from(
+                        infoHexParts[i + 1],
+                        'hex',
+                    ).toString('ascii');
                 }
+                break;
             }
-
-            if (infoAscii === 'mined by IceBerg') {
-                // CK Pool, mined by IceBerg
-                // If this is IceBerg, identify uniquely
-                // Iceberg is probably a solo miner using CK Pool software
-                return `IceBerg`;
-            }
-
-            if (infoAscii === 'mined by iceberg') {
-                // If the miner self identifies as iceberg, go with it
-                return `iceberg`;
-            }
-
-            // Return your improved 'miner' info
-            // ViaBTC, Mined by 260786
-            if (infoAscii.length === 0) {
-                // If you did not find anything interesting, just return the miner
-                return minerInfo.miner;
-            }
-            return `${minerInfo.miner}, ${infoAscii}`;
         }
-        default: {
-            // Unless the miner has specific parsing rules defined above, no additional info is available
+
+        if (infoAscii === 'mined by IceBerg') {
+            // Iceberg is probably a solo miner using CK Pool software.
+            return 'IceBerg';
+        }
+
+        if (infoAscii === 'mined by iceberg') {
+            return 'iceberg';
+        }
+
+        if (infoAscii.length === 0) {
             return minerInfo.miner;
         }
+        return `${minerInfo.miner}, ${infoAscii}`;
     }
+
+    return minerInfo.miner;
 };
 
 /**
@@ -1409,7 +1344,6 @@ export const parseBlockTxs = (
         coinbaseTx.inputs[0].inputScript,
         coinbaseTx.outputs,
         miners,
-        blockHeight,
     );
     const staker = getStakerFromCoinbaseTx(blockHeight, coinbaseTx.outputs);
     if (staker !== false) {
@@ -3007,7 +2941,6 @@ export const summarizeTxHistory = (
                 tx.inputs[0].inputScript,
                 outputs,
                 miners,
-                block!.height!,
             );
             if (miner.includes('ViaBTC')) {
                 viaBtcBlocks += 1;
