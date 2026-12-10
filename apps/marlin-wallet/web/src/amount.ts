@@ -8,6 +8,12 @@ import { Wallet } from 'ecash-wallet';
 import { activeAssetDecimals } from './active-asset';
 import { buildAction, buildTokenSendAction } from './wallet';
 import { XEC_ASSET, type AssetDefinition } from './supported-assets';
+import { DEFAULT_DUST_SATS } from 'ecash-lib';
+
+export const MIN_AMOUNT_XEC = atomsToUnit(
+    Number(DEFAULT_DUST_SATS),
+    XEC_ASSET.decimals,
+);
 
 export function atomsToUnit(atoms: number, decimals: number): number {
     if (!Number.isSafeInteger(atoms)) {

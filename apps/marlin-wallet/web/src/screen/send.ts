@@ -4,7 +4,6 @@
 
 import { Navigation, Screen } from '../navigation';
 import { AppSettings } from '../settings';
-import { DEFAULT_DUST_SATS } from 'ecash-lib';
 import { ChronikClient } from 'chronik-client';
 import { BuiltAction, Wallet } from 'ecash-wallet';
 import { CryptoTicker, formatPrice } from 'ecash-price';
@@ -16,6 +15,7 @@ import {
     estimateTransactionFee,
     estimateTokenSendFeeAndGas,
     unitToAtoms,
+    MIN_AMOUNT_XEC,
 } from '../amount';
 import { buildAction, buildTokenSendAction } from '../wallet';
 import {
@@ -34,11 +34,6 @@ import { config } from '../config';
 import { XEC_ASSET } from '../supported-assets';
 import { sendMessageToBackend, webViewLog, webViewError } from '../common';
 import { t } from '../i18n';
-
-const MIN_AMOUNT_XEC = atomsToUnit(
-    Number(DEFAULT_DUST_SATS),
-    XEC_ASSET.decimals,
-);
 
 export interface SendScreenParams {
     ecashWallet: Wallet;
