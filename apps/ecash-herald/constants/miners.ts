@@ -420,6 +420,14 @@ const miners: Miners = {
                 coinbaseHexFragment: '476f536c696d5374726174756d', // ascii GoSlimStratum
             },
         ],
+        [
+            // Stable pool fee output (...c2); the miner payout is a solo miner.
+            '76a914e8af8f1dab449a562361f999b52da8d3899a762988ac',
+            {
+                miner: 'solopool.site',
+                coinbaseHexFragment: '736f6c6f706f6f6c2e73697465', // ascii solopool.site
+            },
+        ],
     ],
 };
 

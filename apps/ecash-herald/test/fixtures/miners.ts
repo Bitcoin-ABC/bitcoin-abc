@@ -961,6 +961,23 @@ const minerTestFixtures = [
         payoutOutputScript: 'not the one so it is parsed from hex',
         parsed: 'GoSlimStratum',
     },
+    // solopool.site - parsed from payout script
+    {
+        height: '979292',
+        coinbaseHex:
+            '035cf10e04b4471a6b08780000f5f0a100000f2f736f6c6f706f6f6c2e736974652f',
+        payoutOutputScript:
+            '76a914e8af8f1dab449a562361f999b52da8d3899a762988ac',
+        parsed: 'solopool.site',
+    },
+    // solopool.site - parsed from coinbase hex fragment
+    {
+        height: '979292',
+        coinbaseHex:
+            '035cf10e04b4471a6b08780000f5f0a100000f2f736f6c6f706f6f6c2e736974652f',
+        payoutOutputScript: 'not the one so it is parsed from hex',
+        parsed: 'solopool.site',
+    },
 ];
 
 export default minerTestFixtures;
