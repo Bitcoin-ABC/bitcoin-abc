@@ -176,6 +176,7 @@ pub fn render_miner(coinbase_data: &[u8]) -> askama::Result<String> {
         "rodb2008.com",
         "TheMule",
         "Umbrel-XEC-Solo",
+        "GoSlimStratum",
         // Jackpool is not identifiable by a substring in the coinbase data.
     ];
 
@@ -766,6 +767,15 @@ mod tests {
         assert_eq!(
             render_miner(umbrel_xec_solo_coinbase_hex).unwrap(),
             "Umbrel-XEC-Solo"
+        );
+
+        // GoSlimStratum 929981
+        let goslim_stratum_coinbase_hex = b"\x03\xbd\x30\x0e\x47\x6f\x53\x6c\
+            \x69\x6d\x53\x74\x72\x61\x74\x75\x6d\x00\x0b\x5d\x62\xd8\x38\x00\
+            \x00\x00\x00\x00\x00";
+        assert_eq!(
+            render_miner(goslim_stratum_coinbase_hex).unwrap(),
+            "GoSlimStratum"
         );
 
         // Unknown miner

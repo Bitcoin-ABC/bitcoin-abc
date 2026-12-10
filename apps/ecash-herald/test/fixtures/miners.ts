@@ -944,6 +944,23 @@ const minerTestFixtures = [
         payoutOutputScript: 'not the one so it is parsed from hex',
         parsed: 'Umbrel-XEC-Solo',
     },
+    // GoSlimStratum - parsed from payout script
+    {
+        height: '929981',
+        coinbaseHex:
+            '03bd300e476f536c696d5374726174756d000b5d62d838000000000000',
+        payoutOutputScript:
+            '76a91476bbd82986ff3a715f358457e9eb62e833a7010b88ac',
+        parsed: 'GoSlimStratum',
+    },
+    // GoSlimStratum - parsed from coinbase hex fragment
+    {
+        height: '929981',
+        coinbaseHex:
+            '03bd300e476f536c696d5374726174756d000b5d62d838000000000000',
+        payoutOutputScript: 'not the one so it is parsed from hex',
+        parsed: 'GoSlimStratum',
+    },
 ];
 
 export default minerTestFixtures;

@@ -412,6 +412,14 @@ const miners: Miners = {
                 coinbaseHexFragment: '556d6272656c2d5845432d536f6c6f', // ascii Umbrel-XEC-Solo
             },
         ],
+        [
+            // Payout seen on 5 GoSlimStratum blocks (...z4mzqs); the tag identifies the solo-pool software.
+            '76a91476bbd82986ff3a715f358457e9eb62e833a7010b88ac',
+            {
+                miner: 'GoSlimStratum',
+                coinbaseHexFragment: '476f536c696d5374726174756d', // ascii GoSlimStratum
+            },
+        ],
     ],
 };
 
