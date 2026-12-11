@@ -1321,24 +1321,26 @@ fn get_scripthash_balance(
         .confirmed_sats(&script)
         .map_err(|_| RPCError::InternalError)?;
 
-    let mempool_txs = indexer
+    let script_history = indexer
         .script_history(node)
-        .map_err(|_| RPCError::InternalError)?
-        .unconfirmed_txs(GroupMember::Member(&script))
-        .map_err(|_| RPCError::InternalError)?
-        .txs;
+        .map_err(|_| RPCError::InternalError)?;
+    let mempool_txs = script_history
+        .mempool_txs(GroupMember::Member(&script))
+        .map_err(|_| RPCError::InternalError)?;
 
-    let script_bytes: &[u8] = script.as_ref();
     let mut unconfirmed: i64 = 0;
-    for tx in mempool_txs.iter() {
-        for output in tx.outputs.iter() {
-            if output.output_script == script_bytes {
+    for mempool_tx in mempool_txs {
+        for output in mempool_tx.tx.outputs.iter() {
+            if output.script == script {
                 unconfirmed += output.sats;
             }
         }
-        for input in tx.inputs.iter() {
-            if input.output_script == script_bytes {
-                unconfirmed -= input.sats;
+        for input in mempool_tx.tx.inputs.iter() {
+            // A missing coin can't be from this script
+            if let Some(coin) = &input.coin {
+                if coin.output.script == script {
+                    unconfirmed -= coin.output.sats;
+                }
             }
         }
     }
@@ -2884,26 +2886,24 @@ impl ChronikElectrumRPCBlockchainEndpoint {
         }
 
         // Note that there is currently no pagination for the mempool.
-        let mut history = script_history
-            .unconfirmed_txs(GroupMember::MemberHash(script_hash).as_ref())
+        let mempool_txs = script_history
+            .mempool_txs(GroupMember::MemberHash(script_hash).as_ref())
             .map_err(|_| RPCError::InternalError)?;
 
-        // Sort by txid
-        history.txs.sort_by(|a, b| {
-            let a_txid =
-                hex::encode(a.txid.iter().copied().rev().collect::<Vec<u8>>());
-            let b_txid =
-                hex::encode(b.txid.iter().copied().rev().collect::<Vec<u8>>());
-            a_txid.cmp(&b_txid)
-        });
+        // Return the mempool tx with the lowest txid in display (big-endian)
+        // order
+        let first_txid = mempool_txs
+            .iter()
+            .map(|mempool_tx| mempool_tx.tx.txid_ref())
+            .min_by(|a, b| {
+                a.as_bytes().iter().rev().cmp(b.as_bytes().iter().rev())
+            });
 
-        if !history.txs.is_empty() {
-            let tx = &history.txs[0];
-            let txid_be: Vec<u8> = tx.txid.iter().copied().rev().collect();
+        if let Some(txid) = first_txid {
             return Ok(json!({
                 "block_hash": "00".repeat(32),
                 "height": 0,
-                "tx_hash": hex::encode(txid_be),
+                "tx_hash": txid.to_string(),
             }));
         }
 
