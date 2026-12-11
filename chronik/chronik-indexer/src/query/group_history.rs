@@ -16,7 +16,7 @@ use chronik_db::{
         BlockHeight, BlockReader, GroupHistoryReader, SpentByReader, TxNum,
         TxReader,
     },
-    mem::{Mempool, MempoolGroupHistory},
+    mem::{Mempool, MempoolGroupHistory, MempoolTx},
 };
 use chronik_plugin::data::PluginNameMap;
 use chronik_proto::proto;
@@ -521,6 +521,35 @@ impl<'a, G: Group> QueryGroupHistory<'a, G> {
         Ok(make_result(page_txs))
     }
 
+    /// Return the mempool txs of the member, in the order of its mempool
+    /// history (time first seen, then txid).
+    ///
+    /// Unlike [`QueryGroupHistory::unconfirmed_txs`], this doesn't build the
+    /// protobuf of the txs, so it only costs a hash map lookup per tx.
+    pub fn mempool_txs(
+        &self,
+        member: GroupMember<G::Member<'_>>,
+    ) -> Result<Vec<&'a MempoolTx>> {
+        let db_reader = GroupHistoryReader::<G>::new(self.db)?;
+        let Some(member_ser) =
+            self.member_ser_from_member(&member, &db_reader)?
+        else {
+            return Ok(vec![]);
+        };
+        let Some(mempool_txs) =
+            self.mempool_history.member_history(member_ser.as_ref())
+        else {
+            return Ok(vec![]);
+        };
+        let mempool: &'a Mempool = self.mempool;
+        mempool_txs
+            .iter()
+            .map(|(_, txid)| -> Result<&'a MempoolTx> {
+                Ok(mempool.tx(txid).ok_or(MissingMempoolTx(*txid))?)
+            })
+            .collect()
+    }
+
     /// Return the unconfirmed txs (i.e. all txs in the mempool) in first-seen
     /// order. If two txs have been seen at the same second, we order them by
     /// txid.
@@ -533,57 +562,41 @@ impl<'a, G: Group> QueryGroupHistory<'a, G> {
         &self,
         member: GroupMember<G::Member<'_>>,
     ) -> Result<proto::TxHistoryPage> {
-        let db_reader = GroupHistoryReader::<G>::new(self.db)?;
-        let member_ser =
-            match self.member_ser_from_member(&member, &db_reader)? {
-                Some(m) => m,
-                None => {
-                    return Ok(proto::TxHistoryPage {
-                        txs: vec![],
-                        num_pages: 0,
-                        num_txs: 0,
-                    })
-                }
-            };
-        let txs = match self.mempool_history.member_history(member_ser.as_ref())
-        {
-            Some(mempool_txs) => mempool_txs
-                .iter()
-                .map(|(_, txid)| -> Result<_> {
-                    let entry =
-                        self.mempool.tx(txid).ok_or(MissingMempoolTx(*txid))?;
-                    let is_final_preconsensus = self
-                        .node
-                        .bridge
-                        .is_avalanche_finalized_preconsensus(txid.as_bytes());
-                    Ok(make_tx_proto(MakeTxProtoParams {
-                        tx: &entry.tx,
-                        outputs_spent: &OutputsSpent::new_mempool(
-                            self.mempool.spent_by().outputs_spent(txid),
-                        ),
-                        time_first_seen: entry.time_first_seen,
-                        is_coinbase: false,
-                        block: None,
-                        avalanche: self.avalanche,
-                        token: TxTokenData::from_mempool(
-                            self.mempool.tokens(),
-                            &entry.tx,
-                        )
-                        .as_ref(),
-                        plugin_outputs: &read_plugin_outputs(
-                            self.db,
-                            self.mempool,
-                            &entry.tx,
-                            None,
-                            !self.plugin_name_map.is_empty(),
-                        )?,
-                        plugin_name_map: self.plugin_name_map,
-                        is_final_preconsensus,
-                    }))
-                })
-                .collect::<Result<Vec<_>>>()?,
-            None => vec![],
-        };
+        let txs = self
+            .mempool_txs(member)?
+            .into_iter()
+            .map(|entry| -> Result<_> {
+                let txid = entry.tx.txid_ref();
+                let is_final_preconsensus = self
+                    .node
+                    .bridge
+                    .is_avalanche_finalized_preconsensus(txid.as_bytes());
+                Ok(make_tx_proto(MakeTxProtoParams {
+                    tx: &entry.tx,
+                    outputs_spent: &OutputsSpent::new_mempool(
+                        self.mempool.spent_by().outputs_spent(txid),
+                    ),
+                    time_first_seen: entry.time_first_seen,
+                    is_coinbase: false,
+                    block: None,
+                    avalanche: self.avalanche,
+                    token: TxTokenData::from_mempool(
+                        self.mempool.tokens(),
+                        &entry.tx,
+                    )
+                    .as_ref(),
+                    plugin_outputs: &read_plugin_outputs(
+                        self.db,
+                        self.mempool,
+                        &entry.tx,
+                        None,
+                        !self.plugin_name_map.is_empty(),
+                    )?,
+                    plugin_name_map: self.plugin_name_map,
+                    is_final_preconsensus,
+                }))
+            })
+            .collect::<Result<Vec<_>>>()?;
         Ok(proto::TxHistoryPage {
             num_pages: if txs.is_empty() { 0 } else { 1 },
             num_txs: txs.len() as u32,

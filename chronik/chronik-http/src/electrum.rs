@@ -34,7 +34,6 @@ use chronik_indexer::{
     subs::BlockMsgType,
     subs_group::TxMsgType,
 };
-use chronik_proto::proto::{BlockMetadata, Tx};
 use chronik_util::log_chronik;
 use itertools::izip;
 use karyon_jsonrpc::{
@@ -1217,108 +1216,76 @@ fn be_bytes_to_le_hex(hash: &[u8]) -> String {
     hex::encode(Sha256::from_be_slice(hash).unwrap().as_le_bytes())
 }
 
-/// Whether this tx has unconfirmed parents. This is required for the Electrum
-/// protocol which returns a different block height for mempool transactions
-/// depending on this.
-async fn has_unconfirmed_parents(
-    tx: &Tx,
-    indexer: &tokio::sync::RwLockReadGuard<'_, ChronikIndexer>,
-    node: &NodeRef,
-) -> Result<bool, RPCError> {
-    if tx.is_coinbase {
-        // This should be unreachable because we only check for unconfirmed txs,
-        // but this is cheap, more correct and makes the code more robust.
-        // A coinbase tx can't have missing parents.
-        return Ok(true);
-    }
-    for input in tx.inputs.iter() {
-        let prev_txid = match &input.prev_out {
-            Some(prev_out) => TxId::try_from(prev_out.txid.as_slice())
-                .map_err(|_| RPCError::InternalError)?,
-            // This should be unreachable. However if there is no prevout,
-            // assume this is a coinbase so it can't be missing parents.
-            None => return Ok(false),
-        };
-        // This should never fail
-        let tx = indexer
-            .txs(node)
-            .tx_by_id(prev_txid)
-            .map_err(|_| RPCError::InternalError)?;
-        if tx.block.is_none() {
-            return Ok(true);
-        }
-    }
-
-    Ok(false)
-}
-
 /// Return the mempool txs of the script hash in the format the Electrum
-/// protocol expects: the block height is overridden with 0 if the tx has no
-/// unconfirmed parents or -1 otherwise, and the txs are sorted by block height
-/// (0 first) then by txid.
+/// protocol expects: the block height is -1 if the tx has unconfirmed parents
+/// or 0 otherwise, and the txs are sorted by block height (0 first) then by
+/// txid.
 ///
 /// Returns None if there are more than `max_txs` mempool txs. This is checked
 /// before looking up the parents of the txs, so an oversized history is
 /// rejected cheaply.
-async fn get_scripthash_mempool_history(
+fn get_scripthash_mempool_history(
     script_hash: Sha256,
     indexer: &tokio::sync::RwLockReadGuard<'_, ChronikIndexer>,
     node: &NodeRef,
     max_txs: Option<usize>,
-) -> Result<Option<Vec<Tx>>, RPCError> {
+) -> Result<Option<Vec<HistoryEntry>>, RPCError> {
     let script_history = indexer
         .script_history(node)
         .map_err(|_| RPCError::InternalError)?;
 
     // Note that there is currently no pagination for the mempool.
-    let mut txs = script_history
-        .unconfirmed_txs(GroupMember::MemberHash(script_hash).as_ref())
-        .map_err(|_| RPCError::InternalError)?
-        .txs;
+    let mempool_txs = script_history
+        .mempool_txs(GroupMember::MemberHash(script_hash).as_ref())
+        .map_err(|_| RPCError::InternalError)?;
 
-    if max_txs.is_some_and(|max_txs| txs.len() > max_txs) {
+    if max_txs.is_some_and(|max_txs| mempool_txs.len() > max_txs) {
         return Ok(None);
     }
 
-    for tx in txs.iter_mut() {
-        let block_height = if has_unconfirmed_parents(tx, indexer, node).await?
-        {
-            -1
-        } else {
-            0
-        };
-
-        // Override the block height:
-        //  - -1 if the tx has some unconfirmed parents
-        //  - 0 if the tx has no unconfirmed parents
-        let electrum_fake_block = BlockMetadata {
-            height: block_height,
-            hash: vec![0; 64],
-            timestamp: 0,
-            is_final: false,
-        };
-        tx.block = Some(electrum_fake_block);
-    }
+    let mempool = script_history.mempool;
+    let mut history = mempool_txs
+        .into_iter()
+        .map(|mempool_tx| {
+            let tx = &mempool_tx.tx;
+            // The parents of a mempool tx are either in the mempool or
+            // confirmed
+            let has_unconfirmed_parents = tx
+                .inputs
+                .iter()
+                .any(|input| mempool.tx(&input.prev_out.txid).is_some());
+            // A missing coin counts as 0 sats, like in the tx protobuf
+            let input_sats: i64 = tx
+                .inputs
+                .iter()
+                .filter_map(|input| input.coin.as_ref())
+                .map(|coin| coin.output.sats)
+                .sum();
+            let output_sats: i64 =
+                tx.outputs.iter().map(|output| output.sats).sum();
+            HistoryEntry {
+                txid: tx.txid(),
+                height: if has_unconfirmed_parents { -1 } else { 0 },
+                fee: Some(input_sats - output_sats),
+            }
+        })
+        .collect::<Vec<_>>();
 
     // Return the mempool txs in the reverse block height then txid order
-    txs.sort_by(|a, b| {
-        let a_height = a.block.as_ref().unwrap().height;
-        let b_height = b.block.as_ref().unwrap().height;
-        if a_height != b_height {
-            // Warning: reverse order! We place txs with no unconfirmed parents
-            // first (height = 0) then txs with unconfirmed parents
-            // (height = -1).
-            return b_height.cmp(&a_height);
-        }
-
-        let a_txid =
-            hex::encode(a.txid.iter().copied().rev().collect::<Vec<u8>>());
-        let b_txid =
-            hex::encode(b.txid.iter().copied().rev().collect::<Vec<u8>>());
-        a_txid.cmp(&b_txid)
+    history.sort_by(|a, b| {
+        // Warning: reverse order! We place txs with no unconfirmed parents
+        // first (height = 0) then txs with unconfirmed parents (height = -1).
+        b.height.cmp(&a.height).then_with(|| {
+            // Then by txid in display (big-endian) order
+            a.txid
+                .as_bytes()
+                .iter()
+                .rev()
+                .cmp(b.txid.as_bytes().iter().rev())
+        })
     });
 
-    Ok(Some(txs))
+    Ok(Some(history))
 }
 
 /// Return the (confirmed, unconfirmed) balance of the script hash.
@@ -1476,24 +1443,14 @@ async fn get_scripthash_history(
 
     // The mempool txs are only part of a range that extends to the tip
     if to_height.is_none() {
-        let mempool_txs = get_scripthash_mempool_history(
+        let mempool_history = get_scripthash_mempool_history(
             script_hash,
             indexer,
             node,
             Some(max_history.saturating_sub(history.len())),
-        )
-        .await?
+        )?
         .ok_or_else(|| history_too_large_error(script_hash, max_history))?;
-
-        for tx in mempool_txs {
-            history.push(HistoryEntry {
-                txid: TxId::try_from(tx.txid.as_slice())
-                    .map_err(|_| RPCError::InternalError)?,
-                // The height is set by get_scripthash_mempool_history()
-                height: tx.block.as_ref().map_or(0, |block| block.height),
-                fee: Some(get_tx_fee(&tx)),
-            });
-        }
+        history.extend(mempool_history);
     }
 
     Ok(history)
@@ -1528,17 +1485,6 @@ async fn get_scripthash_status(
     }
 
     Ok(Some(Sha256(hasher.finalize().into()).hex_le()))
-}
-
-fn get_tx_fee(tx: &Tx) -> i64 {
-    let mut fee: i64 = 0;
-    for inp in tx.inputs.iter() {
-        fee += inp.sats;
-    }
-    for outp in tx.outputs.iter() {
-        fee -= outp.sats;
-    }
-    fee
 }
 
 async fn header_hex_from_height(
@@ -2993,22 +2939,20 @@ impl ChronikElectrumRPCBlockchainEndpoint {
 
         let indexer = self.indexer.read().await;
         // The mempool endpoint is not limited by max_history
-        let mempool_txs = get_scripthash_mempool_history(
+        let mempool_history = get_scripthash_mempool_history(
             script_hash,
             &indexer,
             &self.node,
             None,
-        )
-        .await?
+        )?
         .unwrap_or_default();
 
         let mut json_mempool: Vec<Value> = vec![];
-        for tx in mempool_txs.iter() {
-            let txid_be: Vec<u8> = tx.txid.iter().copied().rev().collect();
+        for entry in mempool_history.iter() {
             json_mempool.push(json!({
-                "height": tx.block.as_ref().unwrap().height,
-                "tx_hash": hex::encode(txid_be),
-                "fee": get_tx_fee(tx),
+                "height": entry.height,
+                "tx_hash": entry.txid.to_string(),
+                "fee": entry.fee,
             }));
         }
 
