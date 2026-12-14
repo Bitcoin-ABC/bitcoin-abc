@@ -218,9 +218,16 @@ describe('Test broadcastTx and broadcastTxs methods with avalanche finalization'
             30,
         );
 
-        // Assert the tx is in mempool before signaling the setup script
+        // Signal the setup script to wait for the tx to be in the mempool. The
+        // broadcast request is still in flight, so querying the tx right away
+        // could fail.
+        testRunner.send('next');
+        await once(statusEvent, 'ready');
+
+        // Assert the tx is in mempool and not finalized
         const txInMempool = await chronik.tx(txWaitSuccessTxid);
         expect(txInMempool.txid).to.eql(txWaitSuccessTxid);
+        expect(txInMempool.isFinal).to.eql(false);
 
         // Signal the setup script to finalize the tx
         testRunner.send('next');
@@ -264,7 +271,9 @@ describe('Test broadcastTx and broadcastTxs methods with avalanche finalization'
             30,
         );
 
-        // Signal the setup script to finalize the txs (it will wait for them to be in mempool)
+        // Signal the setup script to wait for the txs to be in the mempool.
+        // The broadcast request is still in flight, so querying the txs right
+        // away could fail.
         testRunner.send('next');
         await once(statusEvent, 'ready');
 

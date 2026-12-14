@@ -90,6 +90,9 @@ class ChronikClient_Broadcast_Tx_Setup(SetupFramework):
 
         def wait_added_to_mempool(txid):
             self.wait_until(lambda: txid in node.getrawmempool())
+            # Make sure Chronik indexed the tx before the integration test
+            # queries it
+            node.syncwithvalidationinterfacequeue()
 
         def finalize_tx(txid):
             def vote_until_final():
@@ -148,8 +151,12 @@ class ChronikClient_Broadcast_Tx_Setup(SetupFramework):
         # Yield first to let the integration test start the broadcast
         yield True
 
-        # Wait for tx to be added to the mempool
+        # Wait for tx to be added to the mempool, so the integration test can
+        # check it before it is finalized
         wait_added_to_mempool(txid)
+
+        yield True
+
         # Then finalize tx
         finalize_tx(txid)
 
@@ -185,12 +192,13 @@ class ChronikClient_Broadcast_Tx_Setup(SetupFramework):
 
         self.log.info("Step 6: Wait for txs to be added to mempool, then finalize them")
 
-        # Yield first to let the integration test start the broadcast
-        yield True
-
-        # Wait for txs to be added to the mempool
+        # The integration test started the broadcast. Wait for txs to be added
+        # to the mempool, so it can check them before they are finalized.
         for txid in txs_txids:
             wait_added_to_mempool(txid)
+
+        yield True
+
         # Then finalize txs
         for txid in txs_txids:
             finalize_tx(txid)
