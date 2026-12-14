@@ -13,7 +13,6 @@
 
 interface ChromeWindow {
     id?: number;
-    tabs?: chrome.tabs.Tab[];
     height?: number;
     width?: number;
     top?: number;
@@ -47,8 +46,10 @@ interface ChromeMessage {
 
 const NOTIFICATION_HEIGHT = 950;
 const NOTIFICATION_WIDTH = 450;
-const EXTENSION_DEV_ID = 'aleabaopoakgpbijdnicepefdiglggfl';
-const EXTENSION_PROD_ID = 'obldfcmebhllhjlhjbnghaipekcppeag';
+// Key of the id of the currently open Cashtab popup window. MV3 service workers
+// can be terminated at any time, so this is kept in chrome.storage.session
+// rather than in a global.
+const POPUP_WINDOW_ID_KEY = 'popupWindowId';
 
 /**
  * True when `sender` is a Cashtab extension page (popup), not a content
@@ -377,40 +378,47 @@ async function openSendXec(
     });
 }
 
-function isCashtabWindow(window: ChromeWindow): boolean {
-    return Boolean(
-        window &&
-        window.tabs &&
-        window.tabs.length === 1 &&
-        window.height === NOTIFICATION_HEIGHT &&
-        window.width === NOTIFICATION_WIDTH &&
-        (window.tabs[0].url?.includes(EXTENSION_DEV_ID) ||
-            window.tabs[0].url?.includes(EXTENSION_PROD_ID)),
-    );
-}
-
 async function openWindow(options: WindowOptions): Promise<ChromeWindow> {
-    // Close existing windows before opening a new window
-    const windows = await chrome.windows.getAll({ populate: true });
-    for (const window of windows) {
-        if (isCashtabWindow(window)) {
-            await chrome.windows.remove(window.id!);
+    // Close the existing popup, if any, before opening a new window. We track
+    // the popup by window id instead of matching tab urls, since reading tab
+    // urls requires the "tabs" permission.
+    const stored = await chrome.storage.session.get(POPUP_WINDOW_ID_KEY);
+    const previousWindowId = stored[POPUP_WINDOW_ID_KEY];
+    if (typeof previousWindowId === 'number') {
+        try {
+            await chrome.windows.remove(previousWindowId);
+        } catch {
+            // The window was already closed by the user
         }
     }
 
-    return new Promise((resolve, reject) => {
-        chrome.windows.create(options, newWindow => {
+    const newWindow = await new Promise<ChromeWindow>((resolve, reject) => {
+        chrome.windows.create(options, createdWindow => {
             const error = checkForError();
             if (error) {
                 return reject(error);
             }
-            if (!newWindow) {
+            if (!createdWindow) {
                 return reject(new Error('Failed to create window'));
             }
-            return resolve(newWindow);
+            return resolve(createdWindow);
         });
     });
+    if (newWindow.id !== undefined) {
+        await chrome.storage.session.set({
+            [POPUP_WINDOW_ID_KEY]: newWindow.id,
+        });
+    }
+    return newWindow;
 }
+
+// Forget the popup when it is closed
+chrome.windows.onRemoved.addListener(async (windowId: number) => {
+    const stored = await chrome.storage.session.get(POPUP_WINDOW_ID_KEY);
+    if (stored[POPUP_WINDOW_ID_KEY] === windowId) {
+        await chrome.storage.session.remove(POPUP_WINDOW_ID_KEY);
+    }
+});
 
 function checkForError(): Error | undefined {
     const { lastError } = chrome.runtime;
