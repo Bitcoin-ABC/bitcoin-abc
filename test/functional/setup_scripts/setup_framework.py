@@ -32,6 +32,19 @@ class SetupFramework(BitcoinTestFramework):
     def run_test(self):
         raise NotImplementedError
 
+    def _ready(self):
+        """Signal the integration test that the step is done.
+
+        Chronik is notified of the node's changes (blocks connected,
+        disconnected or finalized, txs finalized...) asynchronously, through
+        the validation interface queue: flush it first so the integration test
+        queries an up-to-date Chronik.
+        """
+        for node in self.nodes:
+            if node.running and node.rpc_connected:
+                node.syncwithvalidationinterfacequeue()
+        ready()
+
     def _run_test_internal(self):
         timeout = getattr(self, "ipc_timeout", IPC_RECEIVE_DEFAULT_TIMEOUT)
 
@@ -43,7 +56,7 @@ class SetupFramework(BitcoinTestFramework):
 
         # Init
         next(setup_steps)
-        ready()
+        self._ready()
 
         # Keep running for as many steps as defined in self.run_tests()
         running = True
@@ -55,7 +68,7 @@ class SetupFramework(BitcoinTestFramework):
                 if cmd == "next":
                     try:
                         next(setup_steps)
-                        ready()
+                        self._ready()
                     except StopIteration:
                         self.log.info("Got a next message but no more step, exiting")
                         running = False
