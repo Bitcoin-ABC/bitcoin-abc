@@ -611,38 +611,19 @@ impl<'a, G: Group> GroupHistoryReader<'a, G> {
     /// range, in ascending order, or None if there are more than `max_txs`
     /// of them.
     ///
-    /// Since the tx_nums are sorted ascendingly within and across pages, this
-    /// binary searches the first page with tx_nums in the range, so only
-    /// O(log(num_pages)) pages before the range are read.
+    /// Only O(log(num_pages)) pages before the range are read, see
+    /// [`GroupHistoryReader::pages_from_tx_num`].
     pub fn tx_nums_in_range(
         &self,
         member_ser: &[u8],
         tx_num_range: Range<TxNum>,
         max_txs: usize,
     ) -> Result<Option<Vec<TxNum>>> {
-        let (num_pages, _) = self.member_num_pages_and_txs(member_ser)?;
-        let read_page = |page_num: usize| -> Result<Vec<TxNum>> {
-            Ok(self
-                .page_txs(member_ser, page_num as PageNum)?
-                .unwrap_or_default())
-        };
-
-        // Find the first page whose last tx_num is in or after the range
-        let mut first_page = 0;
-        let mut end_page = num_pages;
-        while first_page < end_page {
-            let mid = first_page + (end_page - first_page) / 2;
-            match read_page(mid)?.last() {
-                Some(&last_tx_num) if last_tx_num >= tx_num_range.start => {
-                    end_page = mid
-                }
-                _ => first_page = mid + 1,
-            }
-        }
-
         let mut tx_nums = Vec::new();
-        for page_num in first_page..num_pages {
-            for tx_num in read_page(page_num)? {
+        for page_num in
+            self.pages_from_tx_num(member_ser, tx_num_range.start)?
+        {
+            for tx_num in self.read_page(member_ser, page_num)? {
                 if tx_num < tx_num_range.start {
                     continue;
                 }
@@ -656,6 +637,46 @@ impl<'a, G: Group> GroupHistoryReader<'a, G> {
             }
         }
         Ok(Some(tx_nums))
+    }
+
+    /// Page numbers of this serialized member from the first page that has a
+    /// tx_num greater than or equal to `tx_num` to the last page. Empty if no
+    /// page has one.
+    ///
+    /// Since the tx_nums are sorted ascendingly within and across pages, the
+    /// first page is found by a binary search that reads O(log(num_pages))
+    /// pages. No page is read if `tx_num` is 0.
+    pub fn pages_from_tx_num(
+        &self,
+        member_ser: &[u8],
+        tx_num: TxNum,
+    ) -> Result<Range<usize>> {
+        let (num_pages, _) = self.member_num_pages_and_txs(member_ser)?;
+        if tx_num == 0 {
+            return Ok(0..num_pages);
+        }
+        // Find the first page whose last tx_num is >= tx_num
+        let mut first_page = 0;
+        let mut end_page = num_pages;
+        while first_page < end_page {
+            let mid = first_page + (end_page - first_page) / 2;
+            match self.read_page(member_ser, mid)?.last() {
+                Some(&last_tx_num) if last_tx_num >= tx_num => end_page = mid,
+                _ => first_page = mid + 1,
+            }
+        }
+        Ok(first_page..num_pages)
+    }
+
+    /// Read the tx_nums of a page, empty if the page doesn't exist.
+    pub fn read_page(
+        &self,
+        member_ser: &[u8],
+        page_num: usize,
+    ) -> Result<Vec<TxNum>> {
+        Ok(self
+            .page_txs(member_ser, page_num as PageNum)?
+            .unwrap_or_default())
     }
 
     /// Size of pages the data is stored in.
@@ -834,6 +855,24 @@ mod tests {
         assert_eq!(in_range(10, 3..4, 0)?, Some(vec![]));
         assert_eq!(in_range(10, 4..5, 0)?, None);
         assert_eq!(in_range(20, 0..TxNum::MAX, 1)?, Some(vec![3]));
+
+        let pages = |val: i64, tx_num: TxNum| {
+            group_reader.pages_from_tx_num(&ser_value(val), tx_num)
+        };
+        assert_eq!(pages(10, 0)?, 0..3);
+        assert_eq!(pages(10, 3)?, 0..3);
+        assert_eq!(pages(10, 4)?, 0..3);
+        assert_eq!(pages(10, 5)?, 1..3);
+        assert_eq!(pages(10, 8)?, 1..3);
+        assert_eq!(pages(10, 9)?, 2..3);
+        // After the last tx: no page
+        assert_eq!(pages(10, 10)?, 3..3);
+        assert_eq!(pages(20, 0)?, 0..1);
+        assert_eq!(pages(20, 3)?, 0..1);
+        assert_eq!(pages(20, 4)?, 1..1);
+        // Unknown member
+        assert_eq!(pages(0xffff, 0)?, 0..0);
+        assert_eq!(pages(0xffff, 5)?, 0..0);
 
         // Only tx_num=0 remains
         // The other pages have been removed from the DB entirely
