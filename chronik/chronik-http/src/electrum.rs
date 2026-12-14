@@ -1395,14 +1395,15 @@ fn check_history_size(
     script_history: &QueryGroupHistory<'_, ScriptGroup>,
     script_hash: Sha256,
     max_history: usize,
-) -> Result<(), RPCError> {
+) -> Result<usize, RPCError> {
     let (num_confirmed_txs, num_mempool_txs) = script_history
         .num_txs(GroupMember::MemberHash(script_hash).as_ref())
         .map_err(|_| RPCError::InternalError)?;
-    if num_confirmed_txs + num_mempool_txs > max_history {
+    let num_txs = num_confirmed_txs + num_mempool_txs;
+    if num_txs > max_history {
         return Err(history_too_large_error(script_hash, max_history));
     }
-    Ok(())
+    Ok(num_txs)
 }
 
 /// An entry of the Electrum history of a script hash
@@ -1479,6 +1480,14 @@ async fn get_scripthash_history(
     Ok(history)
 }
 
+/// Return the Electrum status of the script hash: the SHA-256 of
+/// "txid:height:" for each tx of its history in the order of
+/// `get_scripthash_history`, or None if the history is empty.
+///
+/// The confirmed txs are read and hashed one DB page at a time, so the memory
+/// used doesn't depend on the history length.
+///
+/// Fails if the history has more than `max_history` txs.
 async fn get_scripthash_status(
     script_hash: Sha256,
     indexer: ChronikIndexerRef,
@@ -1486,24 +1495,30 @@ async fn get_scripthash_status(
     max_history: u32,
 ) -> Result<Option<String>, RPCError> {
     let indexer = indexer.read().await;
-    let history = get_scripthash_history(
-        script_hash,
-        &indexer,
-        &node,
-        0,
-        None,
-        max_history as usize,
-    )
-    .await?;
-
-    if history.is_empty() {
+    let script_history = indexer
+        .script_history(&node)
+        .map_err(|_| RPCError::InternalError)?;
+    let history_len =
+        check_history_size(&script_history, script_hash, max_history as usize)?;
+    // Most script hashes subscribed to by wallets have an empty history
+    if history_len == 0 {
         return Ok(None);
     }
 
-    // Then compute the status
     let mut hasher = sha2::Sha256::new();
+    script_history
+        .for_each_confirmed_txid(
+            GroupMember::MemberHash(script_hash).as_ref(),
+            0,
+            |_, txid, height| hasher.update(format!("{txid}:{height}:")),
+        )
+        .map_err(|_| RPCError::InternalError)?;
 
-    for entry in history {
+    // Then the mempool txs. The history size was checked above.
+    let mempool_history =
+        get_scripthash_mempool_history(script_hash, &indexer, &node, None)?
+            .ok_or(RPCError::InternalError)?;
+    for entry in mempool_history {
         hasher.update(format!("{}:{}:", entry.txid, entry.height));
     }
 

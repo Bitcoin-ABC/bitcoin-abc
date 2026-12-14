@@ -306,6 +306,43 @@ impl<'a, G: Group> QueryGroupHistory<'a, G> {
             .collect()
     }
 
+    /// Call `f` with the tx_num, txid and block height of each confirmed tx of
+    /// the group with a tx_num greater than or equal to `start_tx_num`, in the
+    /// order they occur on the blockchain.
+    ///
+    /// Like `confirmed_txids_by_height_range`, this doesn't load the txs from
+    /// the block files. The history is read one DB page at a time, so the
+    /// memory used doesn't depend on the history length.
+    pub fn for_each_confirmed_txid(
+        &self,
+        member: GroupMember<G::Member<'_>>,
+        start_tx_num: TxNum,
+        mut f: impl FnMut(TxNum, &TxId, BlockHeight),
+    ) -> Result<()> {
+        let db_reader = GroupHistoryReader::<G>::new(self.db)?;
+        let member_ser =
+            match self.member_ser_from_member(&member, &db_reader)? {
+                Some(m) => m,
+                None => return Ok(()),
+            };
+        let tx_reader = TxReader::new(self.db)?;
+        for page_num in
+            db_reader.pages_from_tx_num(member_ser.as_ref(), start_tx_num)?
+        {
+            let tx_nums = db_reader
+                .read_page(member_ser.as_ref(), page_num)?
+                .into_iter()
+                .filter(|&tx_num| tx_num >= start_tx_num)
+                .collect::<Vec<_>>();
+            let txs = tx_reader.txids_and_heights_by_tx_nums(&tx_nums)?;
+            for (tx, tx_num) in txs.into_iter().zip(tx_nums) {
+                let (txid, height) = tx.ok_or(MissingDbTx(tx_num))?;
+                f(tx_num, &txid, height);
+            }
+        }
+        Ok(())
+    }
+
     /// Return the number of confirmed txs and the number of mempool txs in the
     /// history of the member.
     ///
