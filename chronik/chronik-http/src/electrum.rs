@@ -399,7 +399,17 @@ impl ChronikElectrumServer {
                             )
                         })?;
 
-                        let tls_config = rustls::ServerConfig::builder()
+                        let provider = Arc::new(
+                            rustls::crypto::aws_lc_rs::default_provider(),
+                        );
+                        let tls_config =
+                            rustls::ServerConfig::builder_with_provider(
+                                provider,
+                            )
+                            .with_safe_default_protocol_versions()
+                            .map_err(|err| {
+                                InvalidTlsConfiguration(err.to_string())
+                            })?
                             .with_no_client_auth()
                             .with_single_cert(certs, private_key)
                             .map_err(|err| {
@@ -817,7 +827,18 @@ impl ChronikElectrumRPCServerEndpoint {
                             let root_store = RootCertStore {
                                 roots: webpki_roots::TLS_SERVER_ROOTS.into(),
                             };
-                            let tls_config = rustls::ClientConfig::builder()
+                            let provider = Arc::new(
+                                rustls::crypto::aws_lc_rs::default_provider(),
+                            );
+                            let Ok(tls_builder) =
+                                rustls::ClientConfig::builder_with_provider(
+                                    provider,
+                                )
+                                .with_safe_default_protocol_versions()
+                            else {
+                                return false;
+                            };
+                            let tls_config = tls_builder
                                 .with_root_certificates(root_store)
                                 .with_no_client_auth();
                             let Ok(client) =
