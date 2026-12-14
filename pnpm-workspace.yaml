@@ -21,8 +21,8 @@ minimumReleaseAgeExclude:
     - cypress@15.21.2
 overrides:
     'tar': '>=7.5.21'
-    'undici@>=5.0.0 <6.28.0': '6.28.0'
-    'undici@>=7.0.0 <7.29.0': '7.29.0'
+    'undici@>=5.0.0 <6.29.2': '6.29.2'
+    'undici@>=7.0.0 <7.30.5': '7.30.5'
     '@vercel/python-analysis>minimatch@<10.2.3': '>=10.2.5'
     '@vercel/backends>path-to-regexp@<8.4.0': '>=8.4.2'
     '@vercel/fun>path-to-regexp@<8.4.0': '>=8.4.2'
