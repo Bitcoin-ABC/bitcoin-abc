@@ -149,6 +149,7 @@ overrides:
   ws@>=6.0.0 <6.2.4: 6.2.4
   ws@>=7.0.0 <7.5.11: 7.5.11
   sharp@<0.35.0: '>=0.35.0'
+  cross-spawn@<7.1.1: '>=7.1.1 <8.0.0'
 
 importers:
 
@@ -7914,8 +7915,8 @@ packages:
   cron@3.5.0:
     resolution: {integrity: sha512-0eYZqCnapmxYcV06uktql93wNWdlTmmBFP2iYz+JPVcQqlyFYcn1lFuIk4R54pkOmE7mcldTAPZv6X5XA4Q46A==}
 
-  cross-spawn@7.0.6:
-    resolution: {integrity: sha512-uV2QOWP2nWzsy2aMp8aRibhi9dlzF5Hgh5SHaB9OiTGEyDTiJJyx0uy51QXdyWbtAHNua4XJzUKca3OzKUd3vA==}
+  cross-spawn@7.1.2:
+    resolution: {integrity: sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg==}
     engines: {node: '>= 8'}
 
   crypt@0.0.2:
@@ -17944,7 +17945,7 @@ snapshots:
       '@ionic/utils-process': 2.1.12(supports-color@5.5.0)
       '@ionic/utils-stream': 3.1.7(supports-color@5.5.0)
       '@ionic/utils-terminal': 2.3.5(supports-color@5.5.0)
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       debug: 4.4.3(supports-color@5.5.0)
       tslib: 2.8.1
     transitivePeerDependencies:
@@ -19309,7 +19310,7 @@ snapshots:
 
   '@react-native/debugger-shell@0.85.3(supports-color@5.5.0)':
     dependencies:
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       debug: 4.4.3(supports-color@5.5.0)
       fb-dotslash: 0.5.8
     transitivePeerDependencies:
@@ -19317,7 +19318,7 @@ snapshots:
 
   '@react-native/debugger-shell@0.88.1(supports-color@8.1.1)':
     dependencies:
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       debug: 4.4.3(supports-color@8.1.1)
       fb-dotslash: 0.5.8
     transitivePeerDependencies:
@@ -22768,7 +22769,7 @@ snapshots:
       '@types/luxon': 3.4.2
       luxon: 3.5.0
 
-  cross-spawn@7.0.6:
+  cross-spawn@7.1.2:
     dependencies:
       path-key: 3.1.1
       shebang-command: 2.0.0
@@ -23969,7 +23970,7 @@ snapshots:
       '@types/estree': 1.0.8
       ajv: 6.14.0
       chalk: 4.1.2
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       debug: 4.4.3(supports-color@8.1.1)
       escape-string-regexp: 4.0.0
       eslint-scope: 8.4.0
@@ -24010,7 +24011,7 @@ snapshots:
       '@types/estree': 1.0.8
       ajv: 6.14.0
       chalk: 4.1.2
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       debug: 4.4.3(supports-color@8.1.1)
       escape-string-regexp: 4.0.0
       eslint-scope: 8.4.0
@@ -24123,7 +24124,7 @@ snapshots:
 
   execa@3.2.0:
     dependencies:
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       get-stream: 5.2.0
       human-signals: 1.1.1
       is-stream: 2.0.1
@@ -24136,7 +24137,7 @@ snapshots:
 
   execa@4.1.0:
     dependencies:
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       get-stream: 5.2.0
       human-signals: 1.1.1
       is-stream: 2.0.1
@@ -24148,7 +24149,7 @@ snapshots:
 
   execa@5.1.1:
     dependencies:
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       get-stream: 6.0.1
       human-signals: 2.1.0
       is-stream: 2.0.1
@@ -24570,7 +24571,7 @@ snapshots:
 
   foreground-child@3.3.1:
     dependencies:
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       signal-exit: 4.1.0
 
   forever-agent@0.6.1: {}
@@ -31726,7 +31727,7 @@ snapshots:
       '@webpack-cli/serve': 2.0.5(webpack-cli@5.1.4)(webpack-dev-server@5.2.7)(webpack@5.112.2)
       colorette: 2.0.20
       commander: 10.0.1
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       envinfo: 7.21.0
       fastest-levenshtein: 1.0.16
       import-local: 3.2.0
