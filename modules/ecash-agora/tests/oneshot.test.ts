@@ -407,7 +407,7 @@ describe('SLP', () => {
         // Accepting trade failed, must send 80000 sats to seller, but sent 79999
         const acceptFailTx = txBuildAcceptFail.sign();
         // OP_EQUALVERIFY failed
-        assert.isRejected(chronik.broadcastTx(acceptFailTx.ser()));
+        await assert.isRejected(chronik.broadcastTx(acceptFailTx.ser()));
 
         // 7. Seller cancels the trade and changes the price to 70000 sats,
         //    with a new advertisement
