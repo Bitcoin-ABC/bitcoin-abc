@@ -236,6 +236,11 @@ template <class T> struct WithAvalanche : public T {
             {});
         T::m_node.chain =
             interfaces::MakeChain(T::m_node, config.GetChainParams());
+
+        // The base fixture may have left validation events in the queue.
+        // Drain it before the test starts.
+        Assert(T::m_node.validation_signals)
+            ->SyncWithValidationInterfaceQueue();
     }
 
     ~WithAvalanche() {
