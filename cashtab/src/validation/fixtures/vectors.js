@@ -3266,7 +3266,8 @@ export default {
                 decimalizedTokenQtyMax: '105',
                 decimals: 0,
                 userLocale: 'en-US',
-                returned: 'Must accept <= 95 or the full offer',
+                returned:
+                    'Taking this leaves less than the minimum (10), which no one could buy. Take 95 or less, or the full offer.',
             },
             {
                 description: 'Error msg is formatted to decimals of the token',
@@ -3275,7 +3276,8 @@ export default {
                 decimalizedTokenQtyMax: '105.000000000',
                 decimals: 9,
                 userLocale: 'en-US',
-                returned: 'Must accept <= 94.876543211 or the full offer',
+                returned:
+                    'Taking this leaves less than the minimum (10.123456789), which no one could buy. Take 94.876543211 or less, or the full offer.',
             },
             {
                 description: 'The exact threshold is ok',
@@ -3303,7 +3305,19 @@ export default {
                 decimalizedTokenQtyMax: '105.000000000',
                 decimals: 9,
                 userLocale: 'en-US',
-                returned: 'Must accept <= 94.876543211 or the full offer',
+                returned:
+                    'Taking this leaves less than the minimum (10.123456789), which no one could buy. Take 94.876543211 or less, or the full offer.',
+            },
+            {
+                description:
+                    'Min above half the offer: the advertised minimum itself leaves an unsellable remainder, so only the full offer works',
+                takeTokenDecimalizedQty: '2000000000',
+                decimalizedTokenQtyMin: '2000000000',
+                decimalizedTokenQtyMax: '2200000000',
+                decimals: 0,
+                userLocale: 'en-US',
+                returned:
+                    'Taking this leaves less than the minimum (2,000,000,000), which no one could buy. Only the full offer can be accepted.',
             },
         ],
     },
@@ -3436,6 +3450,48 @@ export default {
                 userLocale: 'de-DE',
                 returned:
                     'The min buy must be less than or equal to the offered quantity',
+            },
+            {
+                description:
+                    'Rejects a min buy above half the offer, which no buyer could take without leaving an unsellable remainder',
+                xecListPrice: '1',
+                selectedCurrency: 'XEC',
+                fiatPrice: 1,
+                minBuyTokenQty: '2000000000',
+                offeredTokenQty: '2200000000',
+                tokenDecimals: 0,
+                tokenProtocol: 'ALP',
+                tokenBalance: '2200000000',
+                userLocale: 'en-US',
+                returned:
+                    'Min buy can be at most 1,100,000,000 (half the offer), or the full amount. A higher minimum leaves a remainder no one could buy.',
+            },
+            {
+                description: 'A min buy of exactly half the offer is allowed',
+                xecListPrice: '1',
+                selectedCurrency: 'XEC',
+                fiatPrice: 1,
+                minBuyTokenQty: '50',
+                offeredTokenQty: '100',
+                tokenDecimals: 0,
+                tokenProtocol: 'ALP',
+                tokenBalance: '100',
+                userLocale: 'en-US',
+                returned: false,
+            },
+            {
+                description:
+                    'A min buy equal to the full amount is an all-or-nothing listing',
+                xecListPrice: '1',
+                selectedCurrency: 'XEC',
+                fiatPrice: 1,
+                minBuyTokenQty: '100',
+                offeredTokenQty: '100',
+                tokenDecimals: 0,
+                tokenProtocol: 'ALP',
+                tokenBalance: '100',
+                userLocale: 'en-US',
+                returned: false,
             },
         ],
     },

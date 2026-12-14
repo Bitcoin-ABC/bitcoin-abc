@@ -322,7 +322,8 @@ const ErrorMsg = styled.div`
     font-size: var(--text-sm);
     line-height: var(--text-sm--line-height);
     color: ${props => props.theme.formError};
-    word-break: break-all;
+    /* Wrap on words. break-all split "offer" as "offe" / "r" on narrow screens. */
+    overflow-wrap: break-word;
     min-height: 1.25rem; /* Reserve space to prevent content jumping */
 `;
 

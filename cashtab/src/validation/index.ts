@@ -1734,7 +1734,9 @@ export const getAgoraPartialListPriceError = (
  * disabled before the user inputs a list price
  * The validation here depends on many things, as you see in the params
  *
- * - min accept amount must be less than total offered tokens
+ * - min accept amount must be less than or equal to total offered tokens
+ * - unless the min is the full amount, it must be at most half the offer,
+ *   so a buyer can take the minimum and still leave a buyable remainder
  * - normal token output rules covered by isValidTokenSendOrBurnAmount
  * - qty must be such that the total cost of a min buy is at least dust (546 sats)
  *
@@ -1774,6 +1776,25 @@ export const getAgoraMinBuyError = (
         // If not, this is the validation error
         return isValidAmountOrErrorMsg;
     }
+
+    // A partial take has to leave at least the minimum behind, so the
+    // minimum itself can be at most half the offer. Setting it equal to
+    // the full amount is an all-or-nothing listing and is allowed.
+    const offeredBn = new BigNumber(normalizedOfferedQty);
+    const minBuyBn = new BigNumber(normalizedMinBuy);
+    if (minBuyBn.lt(offeredBn)) {
+        const maxPartialMin = offeredBn
+            .div(2)
+            .decimalPlaces(tokenDecimals, BigNumber.ROUND_DOWN);
+        if (minBuyBn.gt(maxPartialMin)) {
+            const renderedMax = decimalizedTokenQtyToLocaleFormat(
+                maxPartialMin.toString(),
+                userLocale,
+            );
+            return `Min buy can be at most ${renderedMax} (half the offer), or the full amount. A higher minimum leaves a remainder no one could buy.`;
+        }
+    }
+
     // If the qty is valid per the token specs, see if it is valid on price
     // We cannot list tokens if the price of a min buy is less than dust
     // Note that we "could" do this, but it would mean users are overpaying
@@ -1885,10 +1906,20 @@ export const getAgoraPartialAcceptTokenQtyError = (
         new BigNumber(normalizedQty).gt(threshold) &&
         new BigNumber(normalizedQty).lt(decimalizedTokenQtyMax)
     ) {
-        return `Must accept <= ${decimalizedTokenQtyToLocaleFormat(
+        // Taking this much leaves a remainder below the offer minimum, so
+        // no one could buy what is left. When that ceiling is itself below
+        // the minimum, no partial take is possible.
+        const formattedMin = decimalizedTokenQtyToLocaleFormat(
+            decimalizedTokenQtyMin,
+            userLocale,
+        );
+        if (threshold.lt(decimalizedTokenQtyMin)) {
+            return `Taking this leaves less than the minimum (${formattedMin}), which no one could buy. Only the full offer can be accepted.`;
+        }
+        return `Taking this leaves less than the minimum (${formattedMin}), which no one could buy. Take ${decimalizedTokenQtyToLocaleFormat(
             threshold.toString(),
             userLocale,
-        )} or the full offer`;
+        )} or less, or the full offer.`;
     }
     return false;
 };

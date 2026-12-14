@@ -707,8 +707,12 @@ describe('<OrderBook />', () => {
         // 99.99 Cachet, which would create an unacceptable remainder of 0.01 CACHET (offer min is 0.10)
         await userEvent.type(buyAmountCachetInput, '99.99');
 
-        // We see expected validation message
-        expect(screen.getByText(/99.9 or the full offer/)).toBeInTheDocument();
+        // We see expected validation message: the leftover would be below the minimum
+        expect(
+            screen.getByText(
+                /which no one could buy\. Take 99\.9 or less, or the full offer/,
+            ),
+        ).toBeInTheDocument();
         // Buy button is disabled for this qty
         expect(buyCachetButton).toBeDisabled();
 
