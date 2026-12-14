@@ -226,6 +226,10 @@ class Processor final : public NetEventsInterface {
     /** Event loop machinery. */
     EventLoop eventLoop;
 
+    /** Shared gate for the dangling-proofs scheduler callback. */
+    struct DanglingProofsCleanup;
+    std::shared_ptr<DanglingProofsCleanup> m_danglingProofsCleanup;
+
     /**
      * Quorum management.
      */

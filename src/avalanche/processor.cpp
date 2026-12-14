@@ -38,6 +38,39 @@ static constexpr std::chrono::milliseconds AVALANCHE_TIME_STEP{10};
 static const std::string AVAPEERS_FILE_NAME{"avapeers.dat"};
 
 namespace avalanche {
+
+struct Processor::DanglingProofsCleanup {
+    Mutex cs;
+    Processor *processor GUARDED_BY(cs){nullptr};
+
+    explicit DanglingProofsCleanup(Processor *p) : processor(p) {}
+
+    bool Run() EXCLUSIVE_LOCKS_REQUIRED(!cs) {
+        LOCK(cs);
+        if (!processor) {
+            return false;
+        }
+
+        std::unordered_set<ProofRef, SaltedProofHasher> registeredProofs;
+        {
+            LOCK(processor->cs_peerManager);
+            processor->peerManager->cleanupDanglingProofs(registeredProofs);
+        }
+        for (const auto &proof : registeredProofs) {
+            LogDebug(BCLog::AVALANCHE,
+                     "Promoting previously dangling proof %s\n",
+                     proof->getId().ToString());
+            processor->reconcileOrFinalize(proof);
+        }
+        return true;
+    }
+
+    void Stop() EXCLUSIVE_LOCKS_REQUIRED(!cs) {
+        LOCK(cs);
+        processor = nullptr;
+    }
+};
+
 static uint256 GetVoteItemId(const AnyVoteItem &item) {
     return std::visit(variant::overloaded{
                           [](const ProofRef &proof) {
@@ -171,20 +204,9 @@ Processor::Processor(Config avaconfigIn, interfaces::Chain &chain,
     chainNotificationsHandler =
         chain.handleNotifications(std::make_shared<NotificationsHandler>(this));
 
+    m_danglingProofsCleanup = std::make_shared<DanglingProofsCleanup>(this);
     scheduler.scheduleEvery(
-        [this]() -> bool {
-            std::unordered_set<ProofRef, SaltedProofHasher> registeredProofs;
-            WITH_LOCK(cs_peerManager,
-                      peerManager->cleanupDanglingProofs(registeredProofs));
-            for (const auto &proof : registeredProofs) {
-                LogDebug(BCLog::AVALANCHE,
-                         "Promoting previously dangling proof %s\n",
-                         proof->getId().ToString());
-                reconcileOrFinalize(proof);
-            }
-            return true;
-        },
-        5min);
+        [cleanup = m_danglingProofsCleanup]() { return cleanup->Run(); }, 5min);
 
     if (!gArgs.GetBoolArg("-persistavapeers", DEFAULT_PERSIST_AVAPEERS)) {
         return;
@@ -211,6 +233,7 @@ Processor::Processor(Config avaconfigIn, interfaces::Chain &chain,
 Processor::~Processor() {
     chainNotificationsHandler->disconnect();
     chainNotificationsHandler.reset();
+    m_danglingProofsCleanup->Stop();
     stopEventLoop();
 
     if (!gArgs.GetBoolArg("-persistavapeers", DEFAULT_PERSIST_AVAPEERS)) {
