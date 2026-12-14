@@ -146,8 +146,8 @@ overrides:
   linkify-it@>=5.0.0 <5.0.2: 5.0.2
   markdown-it@<=14.1.1: 14.3.1
   nanoid@>=3.0.0 <3.3.18: 3.3.18
-  ws@>=6.0.0 <6.2.4: 6.2.4
-  ws@>=7.0.0 <7.5.11: 7.5.11
+  ws@>=6.0.0 <6.2.8: 6.2.8
+  ws@>=7.0.0 <7.5.15: 7.5.15
   sharp@<0.35.0: '>=0.35.0'
   cross-spawn@<7.1.1: '>=7.1.1 <8.0.0'
 
@@ -219,8 +219,8 @@ importers:
         specifier: ^1.44.0
         version: 1.44.0(supports-color@8.1.1)
       ws:
-        specifier: ^8.21.3
-        version: 8.21.3
+        specifier: ^8.23.2
+        version: 8.23.2
     devDependencies:
       '@types/express':
         specifier: ^5.0.6
@@ -277,8 +277,8 @@ importers:
         specifier: ^8.7.2
         version: 8.7.2
       ws:
-        specifier: ^8.21.3
-        version: 8.21.3
+        specifier: ^8.23.2
+        version: 8.23.2
     devDependencies:
       '@types/chai':
         specifier: ^4.3.14
@@ -685,8 +685,8 @@ importers:
         specifier: ^5.2.7
         version: 5.2.7(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(tslib@2.8.1)(webpack-cli@5.1.4)(webpack@5.112.2)
       ws:
-        specifier: ^8.23.0
-        version: 8.23.0
+        specifier: ^8.23.2
+        version: 8.23.2
 
   apps/metachronik:
     dependencies:
@@ -1348,7 +1348,7 @@ importers:
         version: link:../ecashaddrjs
       isomorphic-ws:
         specifier: ^4.0.1
-        version: 4.0.1(ws@8.21.1)
+        version: 4.0.1(ws@8.23.2)
       long:
         specifier: ^4.0.0
         version: 4.0.0
@@ -1356,8 +1356,8 @@ importers:
         specifier: ^7.6.5
         version: 7.6.5
       ws:
-        specifier: ^8.21.0
-        version: 8.21.1
+        specifier: ^8.23.2
+        version: 8.23.2
     devDependencies:
       '@types/chai':
         specifier: ^4.2.22
@@ -1676,8 +1676,8 @@ importers:
         specifier: workspace:^
         version: link:../ecashaddrjs
       ws:
-        specifier: ^8.21.0
-        version: 8.21.1
+        specifier: ^8.23.2
+        version: 8.23.2
     devDependencies:
       '@types/chai':
         specifier: ^5.0.1
@@ -9931,7 +9931,7 @@ packages:
   isomorphic-ws@4.0.1:
     resolution: {integrity: sha512-BhBvN2MBpWTaSHdWRb/bwdZJ1WaehQ2L1KngkCkfLUGF0mAWAT1sQUQacEmQ0jXkFw/czDXPNQSL5u2/Krsz1w==}
     peerDependencies:
-      ws: 6.2.4
+      ws: 6.2.8
 
   isstream@0.1.2:
     resolution: {integrity: sha512-Yljz7ffyPbrLpLngrMtZ7NduUgVvi6wG9RJ9IUcyCd59YQ911PBJphODUcbOVbqYfxe1wuYf/LJ8PauMRwsM/g==}
@@ -14265,8 +14265,8 @@ packages:
     resolution: {integrity: sha512-+QU2zd6OTD8XWIJCbffaiQeH9U73qIqafo1x6V1snCWYGJf6cVE0cDR4D8xRzcEnfI21IFrUPzPGtcPf8AC+Rw==}
     engines: {node: ^14.17.0 || ^16.13.0 || >=18.0.0}
 
-  ws@6.2.4:
-    resolution: {integrity: sha512-PNIUUyLI5YpkJZj60YBzX1o0ByQ4ovvfmq9N/Kig/PAYbVlGyz4R6G0SEWrD0O9acc0sT2+IdMBVLFv8FSi0Nw==}
+  ws@6.2.8:
+    resolution: {integrity: sha512-SolPsiko+jBNoffGCO0sb5KE1rXGncfXkkOidSIhbxEFt6BU5eNskEHq6SLHM6bhLHYO38k9ZV8c82N3aAXZCw==}
     peerDependencies:
       bufferutil: ^4.0.1
       utf-8-validate: ^5.0.2
@@ -14276,8 +14276,8 @@ packages:
       utf-8-validate:
         optional: true
 
-  ws@7.5.11:
-    resolution: {integrity: sha512-zS54Oen9bITtp7kp2XM3AydrCIq1D+HwJOuH+c+e4LfpL/lotP5osijd+UoMnxwAam1GN8R4KtLAyIrIcBNpiA==}
+  ws@7.5.15:
+    resolution: {integrity: sha512-BJnqpJuX9+Jc4vWQXoqKT7rjr5k5kc6PfFjtc8MeMgZGRaEBVcMwOpXqh5JIfSnm27PDlllxHggyUvB8CSMM1g==}
     engines: {node: '>=8.3.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -14288,32 +14288,8 @@ packages:
       utf-8-validate:
         optional: true
 
-  ws@8.21.1:
-    resolution: {integrity: sha512-+0NTnW77fFN/DjQi6k/Sq/Yvk4Sgajw7urW8V+asjXnRgDs9gyGkdb7EzgfhA4goXsRIZKE28fzIXBHEzhuiWw==}
-    engines: {node: '>=10.0.0'}
-    peerDependencies:
-      bufferutil: ^4.0.1
-      utf-8-validate: '>=5.0.2'
-    peerDependenciesMeta:
-      bufferutil:
-        optional: true
-      utf-8-validate:
-        optional: true
-
-  ws@8.21.3:
-    resolution: {integrity: sha512-201TZ/kPWxoPr/OKWjquZR1SWKXcvxdH+e1xrx89b3YbmzLMFCLfnaG1HFIgWzJOEWZ7MvpK++odZufgYR50Rw==}
-    engines: {node: '>=10.0.0'}
-    peerDependencies:
-      bufferutil: ^4.0.1
-      utf-8-validate: '>=5.0.2'
-    peerDependenciesMeta:
-      bufferutil:
-        optional: true
-      utf-8-validate:
-        optional: true
-
-  ws@8.23.0:
-    resolution: {integrity: sha512-wCkmX8QMOrKjgO8HW2WyDbTSGeqkocxgDzS9iR79rEAexty6/2qzilx3Ag8Tqf9ykop3irLKle0MtVn5qjVnoQ==}
+  ws@8.23.2:
+    resolution: {integrity: sha512-k8Zc7HsqpROHbKpQHKLrwhmxCjtQjinQaM0+9KTmMvwl+kKvLKS3DZWvJYcBVcc1bRX0lo9T0zgVwmmclQ9V7g==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -19064,7 +19040,7 @@ snapshots:
       open: 6.4.0
       pretty-format: 29.7.0
       serve-static: 1.16.3(supports-color@5.5.0)
-      ws: 6.2.4
+      ws: 6.2.8
     transitivePeerDependencies:
       - bufferutil
       - supports-color
@@ -19082,7 +19058,7 @@ snapshots:
       open: 6.4.0
       pretty-format: 29.7.0
       serve-static: 1.16.3(supports-color@8.1.1)
-      ws: 6.2.4
+      ws: 6.2.8
     transitivePeerDependencies:
       - bufferutil
       - supports-color
@@ -19337,7 +19313,7 @@ snapshots:
       nullthrows: 1.1.1
       open: 7.4.2
       serve-static: 1.16.3(supports-color@5.5.0)
-      ws: 7.5.11
+      ws: 7.5.15
     transitivePeerDependencies:
       - bufferutil
       - supports-color
@@ -19354,7 +19330,7 @@ snapshots:
       nullthrows: 1.1.1
       open: 8.4.2
       serve-static: 1.16.3(supports-color@8.1.1)
-      ws: 7.5.11
+      ws: 7.5.15
     transitivePeerDependencies:
       - bufferutil
       - supports-color
@@ -22442,7 +22418,7 @@ snapshots:
   chrome-remote-interface@0.33.3:
     dependencies:
       commander: 2.11.0
-      ws: 7.5.11
+      ws: 7.5.15
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
@@ -25568,9 +25544,9 @@ snapshots:
 
   isomorphic-timers-promises@1.0.1: {}
 
-  isomorphic-ws@4.0.1(ws@8.21.1):
+  isomorphic-ws@4.0.1(ws@8.23.2):
     dependencies:
-      ws: 8.21.1
+      ws: 8.23.2
 
   isstream@0.1.2: {}
 
@@ -26477,7 +26453,7 @@ snapshots:
       whatwg-encoding: 3.1.1
       whatwg-mimetype: 4.0.0
       whatwg-url: 14.2.0
-      ws: 8.21.1
+      ws: 8.23.2
       xml-name-validator: 5.0.0
     transitivePeerDependencies:
       - bufferutil
@@ -26504,7 +26480,7 @@ snapshots:
       whatwg-encoding: 3.1.1
       whatwg-mimetype: 4.0.0
       whatwg-url: 14.2.0
-      ws: 8.21.1
+      ws: 8.23.2
       xml-name-validator: 5.0.0
     transitivePeerDependencies:
       - bufferutil
@@ -26531,7 +26507,7 @@ snapshots:
       webidl-conversions: 8.0.1
       whatwg-mimetype: 4.0.0
       whatwg-url: 15.1.0
-      ws: 8.21.1
+      ws: 8.23.2
       xml-name-validator: 5.0.0
     transitivePeerDependencies:
       - '@noble/hashes'
@@ -27457,7 +27433,7 @@ snapshots:
       serialize-error: 2.1.0
       source-map: 0.5.7
       throat: 5.0.0
-      ws: 7.5.11
+      ws: 7.5.15
       yargs: 17.7.2
     transitivePeerDependencies:
       - bufferutil
@@ -27500,7 +27476,7 @@ snapshots:
       serialize-error: 2.1.0
       source-map: 0.5.7
       throat: 5.0.0
-      ws: 7.5.11
+      ws: 7.5.15
       yargs: 17.7.2
     transitivePeerDependencies:
       - bufferutil
@@ -29260,7 +29236,7 @@ snapshots:
   react-devtools-core@6.1.5:
     dependencies:
       shell-quote: 1.12.0
-      ws: 7.5.11
+      ws: 7.5.15
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
@@ -29381,7 +29357,7 @@ snapshots:
       stacktrace-parser: 0.1.11
       tinyglobby: 0.2.16
       whatwg-fetch: 3.6.20
-      ws: 7.5.11
+      ws: 7.5.15
       yargs: 17.7.2
     optionalDependencies:
       '@types/react': 19.2.14
@@ -29423,7 +29399,7 @@ snapshots:
       stacktrace-parser: 0.1.11
       tinyglobby: 0.2.16
       whatwg-fetch: 3.6.20
-      ws: 7.5.11
+      ws: 7.5.15
       yargs: 17.7.2
     optionalDependencies:
       '@types/react': 19.3.0
@@ -31780,7 +31756,7 @@ snapshots:
       sockjs: 0.3.24
       spdy: 4.0.2(supports-color@5.5.0)
       webpack-dev-middleware: 7.4.5(tslib@2.8.1)(webpack@5.112.2)
-      ws: 8.23.0
+      ws: 8.23.2
     optionalDependencies:
       webpack: 5.112.2(clean-css@5.3.3)(esbuild@0.28.2)(html-minifier-terser@6.1.0)(lightningcss@1.32.0)(postcss@8.5.25)(sharp@0.35.5(@types/node@20.19.39))(webpack-cli@5.1.4)
       webpack-cli: 5.1.4(webpack-dev-server@5.2.7)(webpack@5.112.2)
@@ -31820,7 +31796,7 @@ snapshots:
       sockjs: 0.3.24
       spdy: 4.0.2(supports-color@8.1.1)
       webpack-dev-middleware: 7.4.5(tslib@2.8.1)(webpack@5.112.2)
-      ws: 8.23.0
+      ws: 8.23.2
     optionalDependencies:
       webpack: 5.112.2(clean-css@5.3.3)(esbuild@0.28.2)(html-minifier-terser@6.1.0)(lightningcss@1.32.0)(postcss@8.5.25)(sharp@0.35.3(@types/node@25.6.0))(webpack-cli@5.1.4)
       webpack-cli: 5.1.4(webpack-dev-server@5.2.7)(webpack@5.112.2)
@@ -32081,17 +32057,13 @@ snapshots:
       imurmurhash: 0.1.4
       signal-exit: 4.1.0
 
-  ws@6.2.4:
+  ws@6.2.8:
     dependencies:
       async-limiter: 1.0.1
 
-  ws@7.5.11: {}
+  ws@7.5.15: {}
 
-  ws@8.21.1: {}
-
-  ws@8.21.3: {}
-
-  ws@8.23.0: {}
+  ws@8.23.2: {}
 
   wsl-utils@0.1.0:
     dependencies:

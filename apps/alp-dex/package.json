@@ -39,7 +39,7 @@
         "ecash-wallet": "workspace:^",
         "express": "^5.2.1",
         "grammy": "^1.44.0",
-        "ws": "^8.21.3"
+        "ws": "^8.23.2"
     },
     "devDependencies": {
         "@types/express": "^5.0.6",

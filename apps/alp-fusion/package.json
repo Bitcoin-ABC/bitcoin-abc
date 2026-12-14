@@ -24,7 +24,7 @@
         "ecash-lib": "workspace:^",
         "ecash-wallet": "workspace:^",
         "protobufjs": "^8.7.2",
-        "ws": "^8.21.3"
+        "ws": "^8.23.2"
     },
     "devDependencies": {
         "@types/chai": "^4.3.14",

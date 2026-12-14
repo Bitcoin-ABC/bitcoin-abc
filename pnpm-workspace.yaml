@@ -17,7 +17,7 @@ allowBuilds:
 minimumReleaseAgeExclude:
     - fast-xml-builder@1.3.2
     - fast-xml-parser@5.12.1
-    - ws@8.23.0
+    - ws@8.23.2
     - cypress@15.21.2
 overrides:
     'tar': '>=7.5.21'
@@ -60,7 +60,7 @@ overrides:
     'linkify-it@>=5.0.0 <5.0.2': '5.0.2'
     'markdown-it@<=14.1.1': '14.3.1'
     'nanoid@>=3.0.0 <3.3.18': '3.3.18'
-    'ws@>=6.0.0 <6.2.4': '6.2.4'
-    'ws@>=7.0.0 <7.5.11': '7.5.11'
+    'ws@>=6.0.0 <6.2.8': '6.2.8'
+    'ws@>=7.0.0 <7.5.15': '7.5.15'
     'sharp@<0.35.0': '>=0.35.0'
     'cross-spawn@<7.1.1': '>=7.1.1 <8.0.0'

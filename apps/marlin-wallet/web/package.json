@@ -52,6 +52,6 @@
         "webpack": "^5.112.2",
         "webpack-cli": "^5.1.4",
         "webpack-dev-server": "^5.2.7",
-        "ws": "^8.23.0"
+        "ws": "^8.23.2"
     }
 }
