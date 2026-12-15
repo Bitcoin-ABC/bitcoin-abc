@@ -296,6 +296,12 @@
       "miner": "solopool.site",
       "coinbaseHexFragment": "736f6c6f706f6f6c2e73697465",
       "note": "Stable pool fee output (...c2); the miner payout is a solo miner."
+    },
+    {
+      "outputScript": "76a91492118f0e4eed04148247088f9ea30caac8db631f88ac",
+      "miner": "RuPool",
+      "coinbaseHexFragment": "5275506f6f6c",
+      "note": "Payout seen on 9 RuPool blocks (...pmgp7cjn); the coinbase tag RuPool names the pool."
     }
   ]
 }
