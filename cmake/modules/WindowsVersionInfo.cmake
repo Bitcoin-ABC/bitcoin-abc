@@ -4,6 +4,12 @@ function(generate_windows_version_info TARGET)
 		return()
 	endif()
 
+	# The version information comes from clientversion.h, which is not available
+	# when a subproject is built standalone (e.g. secp256k1).
+	if(NOT EXISTS "${CMAKE_SOURCE_DIR}/src/clientversion.h")
+		return()
+	endif()
+
 	cmake_parse_arguments(
 		ARG
 		""

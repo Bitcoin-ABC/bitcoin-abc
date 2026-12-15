@@ -106,10 +106,16 @@ if(WIN32)
 	target_compile_definitions(secp256k1 INTERFACE $<$<NOT:$<BOOL:${SECP256K1_BUILD_SHARED}>>:SECP256K1_STATIC>)
 endif()
 target_include_directories(secp256k1 PUBLIC include)
-target_sources(secp256k1 PRIVATE
+
+# The precomputed tables. They are also needed by the tests and benchmarks that
+# include the library sources directly, and that can't get them from a shared
+# library which doesn't export them.
+add_library(secp256k1_precomputed OBJECT EXCLUDE_FROM_ALL
 	src/precomputed_ecmult.c
 	src/precomputed_ecmult_gen.c
 )
+set_target_properties(secp256k1_precomputed PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_sources(secp256k1 PRIVATE $<TARGET_OBJECTS:secp256k1_precomputed>)
 
 set(SECP256K1_PUBLIC_HEADERS
 	include/secp256k1.h
@@ -176,6 +182,7 @@ if(SECP256K1_ENABLE_ASM)
 		add_compile_definitions(USE_EXTERNAL_ASM=1)
 		add_library(secp256k1_common src/asm/field_10x26_arm.s)
 		target_link_libraries(secp256k1 secp256k1_common)
+		target_link_libraries(secp256k1_precomputed secp256k1_common)
 	else()
 		unsupported_asm_error()
 	endif()
@@ -184,13 +191,13 @@ endif()
 set(SECP256K1_TEST_OVERRIDE_WIDE_MULTIPLY "" CACHE STRING "Test-only override of the (autodetected by the C code) \"widemul\" setting (can be int64, int128 or int128_struct)")
 if(SECP256K1_TEST_OVERRIDE_WIDE_MULTIPLY STREQUAL "int128_struct")
 	message(STATUS "Force the use of the structure for simulating (unsigned) int128 based wide multiplication")
-	target_compile_definitions(secp256k1 PUBLIC USE_FORCE_WIDEMUL_INT128_STRUCT=1)
+	add_compile_definitions(USE_FORCE_WIDEMUL_INT128_STRUCT=1)
 elseif(SECP256K1_TEST_OVERRIDE_WIDE_MULTIPLY STREQUAL "int128")
 	message(STATUS "Force the use of the (unsigned) __int128 based wide multiplication implementation")
-	target_compile_definitions(secp256k1 PUBLIC USE_FORCE_WIDEMUL_INT128=1)
+	add_compile_definitions(USE_FORCE_WIDEMUL_INT128=1)
 elseif(SECP256K1_TEST_OVERRIDE_WIDE_MULTIPLY STREQUAL "int64")
 	message(STATUS "Force the use of the (u)int64_t based wide multiplication implementation")
-	target_compile_definitions(secp256k1 PUBLIC USE_FORCE_WIDEMUL_INT64=1)
+	add_compile_definitions(USE_FORCE_WIDEMUL_INT64=1)
 endif()
 
 include(InstallationHelper)
@@ -201,7 +208,8 @@ add_custom_target(bench-secp256k1)
 function(add_secp256k1_bench NAME)
 	set(EXECUTABLE_NAME "${NAME}-bench")
 	add_executable(${EXECUTABLE_NAME} ${ARGN})
-	target_link_libraries(${EXECUTABLE_NAME} secp256k1)
+	# These benchmarks include the library sources directly.
+	target_link_libraries(${EXECUTABLE_NAME} secp256k1_precomputed)
 
 	set(BENCH_NAME "bench-secp256k1-${NAME}")
 	add_custom_target(${BENCH_NAME}
@@ -392,19 +400,33 @@ if(SECP256K1_BUILD_TEST)
 	include(TestSuite)
 	create_test_suite(secp256k1)
 
+	# Also register the tests with CTest when building standalone. Unlike the
+	# check-secp256k1 target, it doesn't need a shell to run the tests, so it
+	# works on Windows too.
+	if(NOT SECP256K1_PARENT_DIRECTORY)
+		enable_testing()
+	endif()
+
+	# The tests include the library sources directly.
 	function(create_secp256k1_test NAME FILES)
 		add_test_to_suite(secp256k1 ${NAME} EXCLUDE_FROM_ALL ${FILES})
-		target_link_libraries(${NAME} secp256k1)
+		add_test(NAME ${NAME} COMMAND ${NAME})
 	endfunction()
 
 	create_secp256k1_test(secp256k1-noverify-tests src/tests.c)
+	target_link_libraries(secp256k1-noverify-tests secp256k1_precomputed)
+	# The exhaustive tests compute their own tables.
 	create_secp256k1_test(secp256k1-exhaustive_tests src/tests_exhaustive.c)
+	if(TARGET secp256k1_common)
+		target_link_libraries(secp256k1-exhaustive_tests secp256k1_common)
+	endif()
 
 	# This should not be enabled at the same time as coverage is.
 	# The VERIFY failure branch is not expected to be reached, so it would make
 	# coverage appear lower if set.
 	if(NOT SECP256K1_ENABLE_COVERAGE)
 		create_secp256k1_test(secp256k1-tests src/tests.c)
+		target_link_libraries(secp256k1-tests secp256k1_precomputed)
 		target_compile_definitions(secp256k1-tests PRIVATE VERIFY)
 		target_compile_definitions(secp256k1-exhaustive_tests PRIVATE VERIFY)
 	endif()

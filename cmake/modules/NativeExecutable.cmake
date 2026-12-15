@@ -14,6 +14,12 @@ if(__IS_NATIVE_BUILD AND CMAKE_CROSSCOMPILING)
 	message(FATAL_ERROR "A native build cannot be cross compiled")
 endif()
 
+# The native build is driven by shell scripts, which can't be run on a Windows
+# host. When not cross compiling, build the native executables directly instead.
+if(CMAKE_HOST_WIN32 AND NOT CMAKE_CROSSCOMPILING)
+	set(__NATIVE_EXECUTABLES_IN_MAIN_BUILD ON)
+endif()
+
 macro(is_native_build VAR)
 	set(${VAR} ${__IS_NATIVE_BUILD})
 endmacro()
@@ -65,7 +71,7 @@ include(CustomCommandWithDepFile)
 
 function(add_native_executable NAME)
 	cmake_parse_arguments(PARSE_ARGV 1 ARG "" "COMPILE_DEFINITIONS" "")
-	if(__IS_NATIVE_BUILD)
+	if(__IS_NATIVE_BUILD OR __NATIVE_EXECUTABLES_IN_MAIN_BUILD)
 		add_executable(${NAME} EXCLUDE_FROM_ALL ${ARG_UNPARSED_ARGUMENTS})
 		if(ARG_COMPILE_DEFINITIONS)
 			target_compile_definitions(${NAME} PRIVATE ${ARG_COMPILE_DEFINITIONS})
@@ -126,7 +132,7 @@ function(add_native_executable NAME)
 endfunction(add_native_executable)
 
 function(native_target_include_directories)
-	if(__IS_NATIVE_BUILD)
+	if(__IS_NATIVE_BUILD OR __NATIVE_EXECUTABLES_IN_MAIN_BUILD)
 		target_include_directories(${ARGN})
 	endif()
 endfunction(native_target_include_directories)
@@ -161,7 +167,7 @@ function(_gen_native_cmake_hook VAR ACCESS)
 	endif()
 endfunction(_gen_native_cmake_hook)
 
-if(NOT __IS_NATIVE_BUILD AND NOT TARGET native-cmake-build)
+if(NOT __IS_NATIVE_BUILD AND NOT __NATIVE_EXECUTABLES_IN_MAIN_BUILD AND NOT TARGET native-cmake-build)
 	# Set a hook to execute when everything is set.
 	variable_watch(CMAKE_CURRENT_LIST_DIR _gen_native_cmake_hook)
 
