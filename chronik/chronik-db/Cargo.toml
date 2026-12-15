@@ -49,7 +49,9 @@ thiserror = "2.0.3"
 topo_sort = "0.4"
 
 # Key-value database
-rocksdb = { version = "0.24", default-features = false }
+# bindgen-runtime: the build script loads libclang at runtime instead of
+# linking it, which fails in the guix container
+rocksdb = { version = "0.24", default-features = false, features = ["bindgen-runtime"] }
 
 [dev-dependencies]
 # Colorful diffs for assertions
