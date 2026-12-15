@@ -373,10 +373,6 @@ jobs:
           - job_name: 'i686 (mingw32-w64): Windows (Debian stable, Wine)'
             env_vars:
               HOST: 'i686-w64-mingw32'
-          - name: "x86_64 (MSVC): Windows (Debian stable, Wine, int128_struct with __(u)mulh)"
-            env_vars:
-              WIDEMUL: 'int128_struct'
-              AUTOTOOLS_EXTRA_FLAGS: 'CPPFLAGS=-DSECP256K1_MSVC_MULH_TEST_OVERRIDE'
 
     steps:
       - *CHECKOUT
@@ -427,6 +423,68 @@ jobs:
         run: ./ci/build_cmake.sh
 
       - *PRINT_ENV
+
+  win64-native:
+    name: ${{ matrix.configuration.job_name }}
+    # See: https://github.com/actions/runner-images#available-images.
+    runs-on: windows-2022
+
+    strategy:
+      fail-fast: false
+      matrix:
+        configuration:
+          - job_name: 'x64 (MSVC): Windows (VS 2022, shared)'
+            cmake_options: '-A x64 -DSECP256K1_BUILD_SHARED=ON'
+          - job_name: 'x64 (MSVC): Windows (VS 2022, static)'
+            cmake_options: '-A x64 -DSECP256K1_BUILD_SHARED=OFF'
+          - job_name: 'x64 (MSVC): Windows (VS 2022, int128_struct)'
+            cmake_options: '-A x64 -DSECP256K1_TEST_OVERRIDE_WIDE_MULTIPLY=int128_struct'
+          - job_name: 'x64 (MSVC): Windows (VS 2022, int128_struct with __(u)mulh)'
+            cmake_options: '-A x64 -DSECP256K1_TEST_OVERRIDE_WIDE_MULTIPLY=int128_struct'
+            cpp_flags: '/DSECP256K1_MSVC_MULH_TEST_OVERRIDE'
+          - job_name: 'x86 (MSVC): Windows (VS 2022)'
+            cmake_options: '-A Win32'
+
+    steps:
+      - *CHECKOUT
+
+      - name: Generate buildsystem
+        run: cmake -E env CFLAGS="/WX ${{ matrix.configuration.cpp_flags }}" cmake -B build -DSECP256K1_ENABLE_MODULE_RECOVERY=ON ${{ matrix.configuration.cmake_options }}
+
+      - name: Build
+        # The tests are excluded from the ALL_BUILD target.
+        run: cmake --build build --config RelWithDebInfo --target ALL_BUILD secp256k1-tests secp256k1-noverify-tests secp256k1-exhaustive_tests -- /p:UseMultiToolTask=true /maxCpuCount
+
+      - name: Binaries info
+        # Use the bash shell included with Git for Windows.
+        shell: bash
+        run: |
+          cd build/RelWithDebInfo && file *tests.exe *bench.exe secp256k1.dll || true
+
+      - name: Check
+        run: |
+          ctest -C RelWithDebInfo --test-dir build -j ([int]$env:NUMBER_OF_PROCESSORS + 1)
+          build\RelWithDebInfo\ecmult-bench.exe
+          build\RelWithDebInfo\internal-bench.exe
+          build\RelWithDebInfo\bench.exe
+
+      - name: Examples
+        run: cmake --build build --config RelWithDebInfo --target secp256k1-examples
+
+  win64-native-headers:
+    name: "x64 (MSVC): C++ (public headers)"
+    # See: https://github.com/actions/runner-images#available-images.
+    runs-on: windows-2022
+
+    steps:
+      - *CHECKOUT
+
+      - name: Add cl.exe to PATH
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: C++ (public headers)
+        run: |
+          cl.exe -c -WX -TP include/*.h
 
   cxx_fpermissive_debian:
     name: "C++ -fpermissive (entire project)"
