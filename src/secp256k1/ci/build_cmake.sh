@@ -6,6 +6,15 @@ set -eux
 
 read -r -a CMAKE_EXTRA_FLAGS <<< "$CMAKE_EXTRA_FLAGS"
 
+# The CMake build is not cross compiled: for the jobs running the tests with
+# QEMU, only the Autotools build targets the emulated architecture. Don't use
+# the cross compiler that might be set for it.
+case "$WRAPPER_CMD" in
+    qemu-*)
+        unset CC
+        ;;
+esac
+
 if [ "x$HOST" = "xi686-linux-gnu" ]; then
   CMAKE_EXTRA_FLAGS+=("-DCMAKE_C_FLAGS=-m32")
 fi
