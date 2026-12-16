@@ -85,6 +85,37 @@ else()
 	endif()
 endif()
 
+# The constant-time tests need a memory checker: MemorySanitizer if the build
+# uses it, Valgrind otherwise.
+option(SECP256K1_BUILD_CTIME_TESTS "Build constant-time tests (requires MemorySanitizer or Valgrind)" OFF)
+if(SECP256K1_BUILD_CTIME_TESTS)
+	include(CheckCSourceCompiles)
+	set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+	check_c_source_compiles("
+		#if defined(__has_feature)
+		#  if !__has_feature(memory_sanitizer)
+		#    error \"MemorySanitizer is disabled.\"
+		#  endif
+		#else
+		#  error \"__has_feature is not defined.\"
+		#endif
+		/* ISO C forbids an empty translation unit. */
+		typedef int secp256k1_msan_check_dummy;
+	" SECP256K1_HAVE_MSAN)
+	unset(CMAKE_TRY_COMPILE_TARGET_TYPE)
+	if(SECP256K1_HAVE_MSAN)
+		# Clang >= 16 enables eager MSan checks of function parameters and
+		# return values, which report false positives in the constant-time tests.
+		# This needs to apply to the library too, so it must be set before any
+		# target is created.
+		add_c_compiler_flags(-fno-sanitize-memory-param-retval)
+	else()
+		find_package(Valgrind MODULE REQUIRED)
+		add_compile_definitions(VALGRIND)
+		include_directories(${Valgrind_INCLUDE_DIR})
+	endif()
+endif()
+
 # Default visibility is hidden on all targets.
 set(CMAKE_C_VISIBILITY_PRESET hidden)
 
@@ -431,6 +462,13 @@ if(SECP256K1_BUILD_TEST)
 		target_compile_definitions(secp256k1-exhaustive_tests PRIVATE VERIFY)
 	endif()
 endif(SECP256K1_BUILD_TEST)
+
+# Constant-time tests. They must be run under Valgrind, unless they are built
+# with MemorySanitizer.
+if(SECP256K1_BUILD_CTIME_TESTS)
+	add_executable(secp256k1-ctime_tests EXCLUDE_FROM_ALL src/ctime_tests.c)
+	target_link_libraries(secp256k1-ctime_tests secp256k1)
+endif()
 
 # Benchmarks
 add_secp256k1_bench(internal src/bench_internal.c)
