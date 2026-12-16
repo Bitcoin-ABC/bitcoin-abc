@@ -302,6 +302,12 @@
       "miner": "RuPool",
       "coinbaseHexFragment": "5275506f6f6c",
       "note": "Payout seen on 9 RuPool blocks (...pmgp7cjn); the coinbase tag RuPool names the pool."
+    },
+    {
+      "outputScript": "76a9145a5fba3b93feb9181675d5bbe54a09b873bf247688ac",
+      "miner": "supapool.xyz",
+      "coinbaseHexFragment": "73757061706f6f6c2e78797a",
+      "note": "Stable 1% pool fee output (...8rjj); the miner payout is a solo miner."
     }
   ]
 }
