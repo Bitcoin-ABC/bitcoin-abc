@@ -83,6 +83,38 @@ describe('FusionConnection framing', () => {
         expect(got.equals(body)).to.equal(true);
     });
 
+    it('recvMessage waits for the rest of a split frame', async () => {
+        const mock = new MockSocket();
+        const conn = new FusionConnection(mock as unknown as Socket);
+        const frame = mkFrame('split payload');
+        const recvPromise = conn.recvMessage(1_000);
+        // Split inside the header, then inside the payload
+        mock.push(frame.subarray(0, 1));
+        setTimeout(() => mock.push(frame.subarray(1, 15)), 20);
+        setTimeout(() => mock.push(frame.subarray(15)), 40);
+        expect((await recvPromise).toString()).to.equal('split payload');
+    });
+
+    it('a partial frame does not block timers', async () => {
+        const mock = new MockSocket();
+        const conn = new FusionConnection(mock as unknown as Socket);
+        mock.push(mkFrame('never finished').subarray(0, 1));
+        let ticks = 0;
+        const timer = setInterval(() => {
+            ticks += 1;
+        }, 10);
+        let threw: Error | undefined;
+        try {
+            await conn.recvMessage(300);
+        } catch (err) {
+            threw = err as Error;
+        } finally {
+            clearInterval(timer);
+        }
+        expect(threw?.message).to.match(/time.*out/i);
+        expect(ticks).to.be.greaterThan(0);
+    });
+
     it('recvMessage unblocks promptly when connection is closed', async () => {
         const mock = new MockSocket();
         const conn = new FusionConnection(mock as unknown as Socket);

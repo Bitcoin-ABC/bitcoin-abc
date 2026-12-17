@@ -163,9 +163,14 @@ export class FusionConnection {
         }
     }
 
+    /**
+     * Resolve when more bytes arrive or the socket closes. Bytes already in
+     * recvBuf do not count: the caller has found them to be a partial
+     * frame, and resolving for them would spin without reading the rest.
+     */
     private waitForData(timeoutMs: number): Promise<void> {
         return new Promise((resolve, reject) => {
-            if (this.recvBuf.length > 0 || this.destroyed) {
+            if (this.destroyed) {
                 resolve();
                 return;
             }
@@ -182,10 +187,6 @@ export class FusionConnection {
                 this.waiters.delete(wake);
             };
             this.waiters.add(wake);
-            // Data may have arrived between the empty check and subscribe.
-            if (this.recvBuf.length > 0 || this.destroyed) {
-                wake();
-            }
         });
     }
 }
