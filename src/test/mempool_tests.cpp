@@ -675,23 +675,12 @@ BOOST_AUTO_TEST_CASE(remove_for_finalized_block) {
     }
 }
 
-BOOST_AUTO_TEST_CASE(setAvalancheFinalized_ContextualCheckTransactionFailures) {
+BOOST_FIXTURE_TEST_CASE(
+    setAvalancheFinalized_ContextualCheckTransactionFailures, RegTestingSetup) {
     CTxMemPool &mempool = *Assert(m_node.mempool);
-    const Consensus::Params &params = Assert(m_node.chainman)->GetConsensus();
+    ChainstateManager &chainman = *Assert(m_node.chainman);
+    const Consensus::Params &params = chainman.GetConsensus();
     TestMemPoolEntryHelper entry;
-
-    // Fake chain tip
-    CBlockIndex active_chain_tip;
-    active_chain_tip.nHeight = params.wellingtonHeight;
-
-    std::array<CBlockIndex, 12> blocks;
-    for (size_t i = 0; i < blocks.size(); ++i) {
-        blocks[i].nHeight = active_chain_tip.nHeight - i - 1;
-        blocks[i].nTime = LOCKTIME_THRESHOLD + i;
-        blocks[i].pprev = (i == 0) ? nullptr : &blocks[i - 1];
-    }
-    active_chain_tip.pprev = &blocks.back();
-    BOOST_CHECK_GE(active_chain_tip.GetMedianTimePast(), LOCKTIME_THRESHOLD);
 
     // Create a base transaction
     CMutableTransaction good_tx;
@@ -709,6 +698,7 @@ BOOST_AUTO_TEST_CASE(setAvalancheFinalized_ContextualCheckTransactionFailures) {
                    MIN_TX_SIZE);
 
     LOCK2(cs_main, mempool.cs);
+    const CBlockIndex &tip = *Assert(chainman.ActiveTip());
 
     auto checkTx = [&](const CMutableTransaction &bad,
                        const CMutableTransaction &good,
@@ -721,14 +711,14 @@ BOOST_AUTO_TEST_CASE(setAvalancheFinalized_ContextualCheckTransactionFailures) {
         // Check it fails for the expected reasons
         TxValidationState state;
         BOOST_CHECK(!ContextualCheckTransactionForCurrentBlock(
-            active_chain_tip, params, bad_entry->GetTx(), state));
+            tip, params, bad_entry->GetTx(), state));
         BOOST_CHECK_EQUAL(state.GetRejectReason(), reason);
 
         // Check it can't be finalized
         std::vector<TxId> finalizedTxIds;
-        BOOST_CHECK(!mempool.setAvalancheFinalized(
-            bad_entry, params, active_chain_tip,
-            m_node.chainman->ActiveChainstate(), finalizedTxIds));
+        BOOST_CHECK(!mempool.setAvalancheFinalized(bad_entry, params, tip,
+                                                   chainman.ActiveChainstate(),
+                                                   finalizedTxIds));
         BOOST_CHECK(finalizedTxIds.empty());
 
         mempool.clear(/*include_finalized_txs=*/true);
@@ -738,9 +728,9 @@ BOOST_AUTO_TEST_CASE(setAvalancheFinalized_ContextualCheckTransactionFailures) {
         mempool.addUnchecked(good_entry);
         BOOST_CHECK(mempool.exists(good.GetId()));
 
-        BOOST_CHECK(mempool.setAvalancheFinalized(
-            good_entry, params, active_chain_tip,
-            m_node.chainman->ActiveChainstate(), finalizedTxIds));
+        BOOST_CHECK(mempool.setAvalancheFinalized(good_entry, params, tip,
+                                                  chainman.ActiveChainstate(),
+                                                  finalizedTxIds));
         BOOST_CHECK_EQUAL(finalizedTxIds.size(), 1);
 
         mempool.clear(/*include_finalized_txs=*/true);
@@ -750,7 +740,7 @@ BOOST_AUTO_TEST_CASE(setAvalancheFinalized_ContextualCheckTransactionFailures) {
     {
         CMutableTransaction bad_tx{good_tx};
         // Next block is at height + 1, so we lock for the subsequent block
-        bad_tx.nLockTime = active_chain_tip.nHeight + 1;
+        bad_tx.nLockTime = tip.nHeight + 1;
         bad_tx.vin[0].nSequence = 0;
         checkTx(bad_tx, good_tx, "bad-txns-nonfinal");
     }
@@ -758,7 +748,8 @@ BOOST_AUTO_TEST_CASE(setAvalancheFinalized_ContextualCheckTransactionFailures) {
     // Locked by a time in the future
     {
         CMutableTransaction bad_tx{good_tx};
-        bad_tx.nLockTime = active_chain_tip.GetMedianTimePast() + 1;
+        bad_tx.nLockTime =
+            std::max<int64_t>(LOCKTIME_THRESHOLD, tip.GetMedianTimePast()) + 1;
         bad_tx.vin[0].nSequence = 0;
         checkTx(bad_tx, good_tx, "bad-txns-nonfinal");
     }
