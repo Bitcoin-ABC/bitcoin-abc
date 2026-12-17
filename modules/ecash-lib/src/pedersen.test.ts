@@ -17,6 +17,7 @@ import {
     addCommitmentPoints,
     addScalars,
     PedersenSetup,
+    ResultAtInfinity,
     verifyCommitmentSum,
 } from './pedersen.js';
 import './initWasm.js';
@@ -175,6 +176,47 @@ describe('Pedersen', () => {
         expect(
             verifyCommitmentSum(setup, [c1.pointUncompressed], 0n, zero),
         ).to.equal(false);
+    });
+
+    it('verifyCommitmentSum counts points after two that cancel out', () => {
+        const setup = new PedersenSetup(
+            strToBytes('\x02CashFusion gives us fungibility.'),
+        );
+        const zero = new Uint8Array(32);
+        const p = setup.commit(5n, scalarToBytes(9n)).point;
+        const minusP = setup.commit(-5n, scalarToBytes(CURVE_ORDER - 9n)).point;
+        const q = setup.commit(1000n, scalarToBytes(7n));
+        for (const points of [
+            [p, minusP, q.point],
+            [p, q.point, minusP],
+            [q.point, p, minusP],
+        ]) {
+            expect(verifyCommitmentSum(setup, points, 0n, zero)).to.equal(
+                false,
+            );
+            expect(verifyCommitmentSum(setup, points, 1000n, q.nonce)).to.equal(
+                true,
+            );
+        }
+        // Cancels, starts over, and cancels again
+        expect(
+            verifyCommitmentSum(setup, [p, minusP, p, minusP], 0n, zero),
+        ).to.equal(true);
+    });
+
+    it('addCommitmentPoints counts points after two that cancel out', () => {
+        const setup = new PedersenSetup(
+            strToBytes('\x02CashFusion gives us fungibility.'),
+        );
+        const p = setup.commit(5n, scalarToBytes(9n)).point;
+        const minusP = setup.commit(-5n, scalarToBytes(CURVE_ORDER - 9n)).point;
+        const q = setup.commit(1000n, scalarToBytes(7n));
+        expect(toHex(addCommitmentPoints([p, minusP, q.point]))).to.equal(
+            toHex(q.pointUncompressed),
+        );
+        expect(() => addCommitmentPoints([p, minusP])).to.throw(
+            ResultAtInfinity,
+        );
     });
 
     it('verifyCommitmentSum rejects ill-formed commitments (never true)', () => {

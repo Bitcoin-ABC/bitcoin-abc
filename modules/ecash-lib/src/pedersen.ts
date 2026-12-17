@@ -213,12 +213,22 @@ export function addCommitmentPoints(points: Uint8Array[]): Uint8Array {
     // Validate each point before combining so malformed input is not mistaken
     // for the point at infinity.
     const compressed = points.map(normalizeCommitmentPoint);
-    let sum: Uint8Array;
-    try {
-        sum = compressed
-            .slice(1)
-            .reduce((acc, p) => ecc.pubkeyCombine(acc, p), compressed[0]);
-    } catch {
+    // undefined is the point at infinity. A running sum can pass through it
+    // and the points after it still count.
+    let sum: Uint8Array | undefined;
+    for (const point of compressed) {
+        if (sum === undefined) {
+            sum = point;
+            continue;
+        }
+        try {
+            sum = ecc.pubkeyCombine(sum, point);
+        } catch {
+            // Both points are valid, so they can only have cancelled out
+            sum = undefined;
+        }
+    }
+    if (sum === undefined) {
         throw new ResultAtInfinity();
     }
     return ecc.uncompressPk(sum);
