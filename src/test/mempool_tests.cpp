@@ -20,7 +20,7 @@
 #include <algorithm>
 #include <vector>
 
-BOOST_FIXTURE_TEST_SUITE(mempool_tests, TestingSetup)
+BOOST_FIXTURE_TEST_SUITE(mempool_tests, RegTestingSetup)
 
 static constexpr auto REMOVAL_REASON_DUMMY = MemPoolRemovalReason::CONFLICT;
 
@@ -500,6 +500,14 @@ make_tx(std::vector<Amount> &&output_values,
         tx.vout[i].scriptPubKey = CScript() << OP_11 << OP_EQUAL;
         tx.vout[i].nValue = output_values[i];
     }
+    // Padding
+    if (tx.vin.empty()) {
+        tx.vin.resize(1);
+        tx.vin[0].prevout = COutPoint(TxId{FastRandomContext().rand256()}, 0);
+    }
+    while (::GetSerializeSize(tx) < MIN_TX_SIZE) {
+        tx.vin[0].scriptSig << OP_1;
+    }
     return MakeTransactionRef(tx);
 }
 
@@ -675,8 +683,7 @@ BOOST_AUTO_TEST_CASE(remove_for_finalized_block) {
     }
 }
 
-BOOST_FIXTURE_TEST_CASE(
-    setAvalancheFinalized_ContextualCheckTransactionFailures, RegTestingSetup) {
+BOOST_AUTO_TEST_CASE(setAvalancheFinalized_ContextualCheckTransactionFailures) {
     CTxMemPool &mempool = *Assert(m_node.mempool);
     ChainstateManager &chainman = *Assert(m_node.chainman);
     const Consensus::Params &params = chainman.GetConsensus();
