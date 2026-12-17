@@ -308,6 +308,12 @@
       "miner": "supapool.xyz",
       "coinbaseHexFragment": "73757061706f6f6c2e78797a",
       "note": "Stable 1% pool fee output (...8rjj); the miner payout is a solo miner."
+    },
+    {
+      "outputScript": "76a9142c66f60ca1989e33317a87158fe347ac6b5bded088ac",
+      "miner": "ArgfaMining.com",
+      "coinbaseHexFragment": "41726766614d696e696e672e636f6d",
+      "note": "Payout seen on ArgfaMining blocks (...nxkn); the coinbase tag ArgfaMining.com names the pool."
     }
   ]
 }
