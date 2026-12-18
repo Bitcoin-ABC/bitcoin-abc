@@ -11,7 +11,7 @@ function(check_compiler_flags RESULT LANGUAGE)
 	set(WERROR_UNUSED_ARG "-Werror=unused-command-line-argument")
 	CHECK_C_COMPILER_FLAG(${WERROR_UNUSED_ARG} IS_C_WERROR_UNUSED_ARG_SUPPORTED)
 	if(${IS_C_WERROR_UNUSED_ARG_SUPPORTED})
-		list(APPEND CMAKE_REQUIRED_FLAGS ${WERROR_UNUSED_ARG})
+		string(APPEND CMAKE_REQUIRED_FLAGS " ${WERROR_UNUSED_ARG}")
 	endif()
 
 	if("${LANGUAGE}" STREQUAL "C")
@@ -169,7 +169,7 @@ function(_internal_custom_check_linker_flag RESULT FLAG)
 	set(WERROR_UNUSED_ARG -Werror=unused-command-line-argument)
 	check_compiler_flags(IS_C_WERROR_UNUSED_ARG_SUPPORTED C ${WERROR_UNUSED_ARG})
 	if(${IS_C_WERROR_UNUSED_ARG_SUPPORTED})
-		list(APPEND CMAKE_REQUIRED_FLAGS ${WERROR_UNUSED_ARG})
+		string(APPEND CMAKE_REQUIRED_FLAGS " ${WERROR_UNUSED_ARG}")
 	endif()
 
 	# Save the current linker flags
