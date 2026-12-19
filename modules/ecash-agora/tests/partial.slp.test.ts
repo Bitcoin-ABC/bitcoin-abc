@@ -735,7 +735,7 @@ describe('AgoraPartial SLP', () => {
             scaledTruncAtomsPerTruncSat: 2145336n,
             numSatsTruncBytes: 0,
             minAcceptedScaledTruncAtoms: 1072668000n,
-            scriptLen: 216,
+            scriptLen: 220,
             enforcedLockTime: 1087959628,
             makerPk,
             ...BASE_PARAMS_SLP,

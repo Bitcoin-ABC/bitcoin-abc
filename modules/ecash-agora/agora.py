@@ -375,6 +375,10 @@ class AgoraOneshot:
                 OP_ROT,  # -> covenant_sig | preimage_sha256 | covenant_pk
                 OP_CHECKDATASIGVERIFY,  # verify preimage matches covenant_sig
                 OP_DROP,  # drop preimage_sha256
+                # Enforce 64-byte Schnorr covenant_sig to prevent ECDSA key-substitution
+                OP_SIZE,
+                64,
+                OP_EQUALVERIFY,
                 # push ALL|ANYONECANPAY|BIP143 onto the stack
                 bytes([ALL_ANYONECANPAY_BIP143]),
                 OP_CAT,  # append sighash flags onto covenant_sig
@@ -616,6 +620,10 @@ class AgoraPartial:
                 OP_ROT,
                 OP_CHECKDATASIGVERIFY,
                 OP_DROP,
+                # Enforce 64-byte Schnorr covenant_sig to prevent ECDSA key-substitution
+                OP_SIZE,
+                64,
+                OP_EQUALVERIFY,
                 bytes([ALL_ANYONECANPAY_BIP143]),
                 OP_CAT,
                 OP_SWAP,

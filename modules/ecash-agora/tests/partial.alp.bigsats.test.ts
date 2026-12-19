@@ -112,7 +112,7 @@ describe('AgoraPartial ALP 7450M XEC vs 2p48-1 full accept', () => {
                 minAcceptedScaledTruncAtoms: 32511n,
                 ...BASE_PARAMS_ALP,
                 enforcedLockTime: agoraPartial.enforcedLockTime,
-                scriptLen: 204,
+                scriptLen: 208,
             }),
         );
         expect(agoraPartial.offeredAtoms()).to.equal(0xffffff000000n);
@@ -204,7 +204,7 @@ describe('AgoraPartial 7450M XEC vs 2p48-1 small accept', () => {
                 minAcceptedScaledTruncAtoms: 128n,
                 ...BASE_PARAMS_ALP,
                 enforcedLockTime: agoraPartial.enforcedLockTime,
-                scriptLen: 205,
+                scriptLen: 209,
             }),
         );
         expect(agoraPartial.offeredAtoms()).to.equal(0xffffff000000n);
@@ -307,7 +307,7 @@ describe('AgoraPartial 7450M XEC vs 2p47-1 full accept', () => {
                 minAcceptedScaledTruncAtoms: 0xffffn,
                 ...BASE_PARAMS_ALP,
                 enforcedLockTime: agoraPartial.enforcedLockTime,
-                scriptLen: 199,
+                scriptLen: 203,
             }),
         );
         expect(agoraPartial.offeredAtoms()).to.equal(0x7fffff380000n);
@@ -402,7 +402,7 @@ describe('AgoraPartial ALP 7450M XEC vs 2p47-1 small accept', () => {
                 minAcceptedScaledTruncAtoms: 256n,
                 ...BASE_PARAMS_ALP,
                 enforcedLockTime: agoraPartial.enforcedLockTime,
-                scriptLen: 205,
+                scriptLen: 209,
             }),
         );
         expect(agoraPartial.offeredAtoms()).to.equal(0x7fffff000000n);
@@ -505,7 +505,7 @@ describe('AgoraPartial ALP 7450M XEC vs 100 full accept', () => {
                 minAcceptedScaledTruncAtoms: 0x7fff3a28n / 100n,
                 ...BASE_PARAMS_ALP,
                 enforcedLockTime: agoraPartial.enforcedLockTime,
-                scriptLen: 215,
+                scriptLen: 219,
             }),
         );
         expect(agoraPartial.offeredAtoms()).to.equal(100n);
@@ -596,7 +596,7 @@ describe('AgoraPartial ALP 7450M XEC vs 100 small accept', () => {
                 minAcceptedScaledTruncAtoms: 0x7ffe05f4n / 100n,
                 ...BASE_PARAMS_ALP,
                 enforcedLockTime: agoraPartial.enforcedLockTime,
-                scriptLen: 216,
+                scriptLen: 220,
             }),
         );
         expect(agoraPartial.offeredAtoms()).to.equal(100n);

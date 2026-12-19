@@ -425,7 +425,7 @@ describe('SLP', () => {
         const newAgoraScript = newAgoraOneshot.script();
         const newAgoraP2sh = Script.p2sh(shaRmd160(newAgoraScript.bytecode));
         const newAgoraAdScript = newAgoraOneshot.adScript();
-        const cancelFeeSats = 600n;
+        const cancelFeeSats = 604n;
         const newAdSetupTxid = await runner.sendToScript(
             cancelFeeSats,
             Script.p2sh(shaRmd160(newAgoraAdScript.bytecode)),
@@ -618,7 +618,7 @@ describe('SLP', () => {
         // 9. Buyer successfully accepts advertized NFT offer for 70000 sats
         const offer2 = (await agora.activeOffersByTokenId(childTokenId))[0];
         expect(offer2.askedSats()).to.equal(70000n);
-        const acceptFeeSats = 740n;
+        const acceptFeeSats = 744n;
         const acceptSats = acceptFeeSats + offer2.askedSats();
         const acceptSatsTxid = await runner.sendToScript(
             acceptSats,
@@ -684,10 +684,6 @@ describe('SLP', () => {
         ).to.deep.equal({
             offers: [
                 {
-                    ...expectedOffer,
-                    status: 'CANCELED',
-                },
-                {
                     ...newExpectedOffer,
                     takenInfo: {
                         sats: 70000n,
@@ -696,6 +692,10 @@ describe('SLP', () => {
                         atoms: 1n,
                     },
                     status: 'TAKEN',
+                },
+                {
+                    ...expectedOffer,
+                    status: 'CANCELED',
                 },
             ],
             numTxs: 3,

@@ -132,6 +132,8 @@ The plugins Docker image does not refresh an existing copy. `contrib/docker/chro
 
 After restart, `debug.log` includes `Loaded plugin agora.AgoraPlugin (version 0.1.0)`.
 
+Replacing `agora.py` without changing `AgoraPlugin.version` applies the new plugin only to newly indexed mempool and block transactions. Existing plugin UTXOs already stored in Chronik's RocksDB stay indexed until they are spent unless you run `-chronikreindex`.
+
 ## Marketplace gotchas
 
 The plugin groups an offer so it can be looked up. A marketplace still has to apply the checks below. They are properties of offers you can receive, including offers this library would not create.
@@ -459,3 +461,8 @@ Running from `bitcoin-abc/modules/ecash-agora` if your build dir is `bitcoin-abc
 ### 4.2.18 [D21340](https://reviews.bitcoinabc.org/D21340)
 
 - Patch bump to catch the latest `ecash-lib` and `ecash-wallet`
+
+### 5.0.0 [D21422](https://reviews.bitcoinabc.org/D21422)
+
+- Enforce 64-byte Schnorr covenant signatures (`OP_SIZE 64 OP_EQUALVERIFY`) in `AgoraPartial`, `AgoraOneshot`, and `agora.py`
+- Breaking covenant script change: new offers use a new P2SH script hash and require the updated `agora.py` on Chronik nodes; retains cancel-only fallback for pre-5.0 offers so makers can cancel existing listings after upgrading (accepting or creating legacy offers is not permitted)

@@ -681,7 +681,7 @@ describe('AgoraPartial ALP', () => {
                     ?.redeemScript as Script,
                 acceptedAtoms: thisTestCase.acceptedAtoms,
             }),
-        ).to.equal(1725n);
+        ).to.equal(1741n);
     });
     it('Without manually setting an over-ride, we are unable to accept an agora partial if the remaining offer would be unacceptable due to a price less than dust', async () => {
         // ecash-agora does not support creating an agora partial with min accept amount priced less than dust
@@ -698,7 +698,7 @@ describe('AgoraPartial ALP', () => {
             scaledTruncAtomsPerTruncSat: 2145336n,
             numSatsTruncBytes: 0,
             minAcceptedScaledTruncAtoms: 1072668000n,
-            scriptLen: 209,
+            scriptLen: 213,
             enforcedLockTime: 1333546081,
             makerPk,
             ...BASE_PARAMS_ALP,

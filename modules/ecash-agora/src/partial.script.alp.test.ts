@@ -34,7 +34,7 @@ describe('AgoraPartial.script ALP', () => {
             scriptLen: 0x7f,
         });
         agoraPartial.updateScriptLen();
-        expect(agoraPartial.scriptLen).to.equal(208);
+        expect(agoraPartial.scriptLen).to.equal(212);
         expect(toHex(agoraPartial.script().bytecode)).to.equal(
             '4c78534c5032000453454e448f8e8d8c8b8a898887868584838281807f7e7d7c' +
                 '7b7a797877767574737271706a504b41475230075041525449414c000040420f' +
@@ -44,9 +44,9 @@ describe('AgoraPartial.script ALP', () => {
                 '7f757892635357807e780340420f965667525768807e52790340420f9656807e' +
                 '827c7e5379012a7f777c7e825980bc7c7e007e7b033f420f930340420f965880' +
                 '7e041976a914707501577f77a97e0288ac7e7e6b7d02220258800317a9147e02' +
-                '4c7872587d807e7e7e01ab7e537901257f7702d0007f5c7f7701207f547f7504' +
+                '4c7872587d807e7e7e01ab7e537901257f7702d4007f5c7f7701207f547f7504' +
                 '0165cd1d886b7ea97e01877e7c92647500687b8292697e6c6c7b7eaa88520144' +
-                '807c7ea86f7bbb7501c17e7c677501577f7768ac',
+                '807c7ea86f7bbb758201408801c17e7c677501577f7768ac',
         );
     });
 
@@ -62,7 +62,7 @@ describe('AgoraPartial.script ALP', () => {
             scriptLen: 0x7f,
         });
         agoraPartial.updateScriptLen();
-        expect(agoraPartial.scriptLen).to.equal(203);
+        expect(agoraPartial.scriptLen).to.equal(207);
         expect(toHex(agoraPartial.script().bytecode)).to.equal(
             '4c78534c5032000453454e448f8e8d8c8b8a898887868584838281807f7e7d7c' +
                 '7b7a797877767574737271706a504b41475230075041525449414c0101d00700' +
@@ -72,9 +72,9 @@ describe('AgoraPartial.script ALP', () => {
                 '7892635358807e7802d007965667525868807e527902d0079655807e827c7e53' +
                 '79012a7f777c7e825980bc7c7e01007e7b02cf079302d0079657807e041976a9' +
                 '14707501577f77a97e0288ac7e7e6b7d02220258800317a9147e024c7872587d' +
-                '807e7e7e01ab7e537901257f7702cb007f5c7f7701207f547f75040165cd1d88' +
+                '807e7e7e01ab7e537901257f7702cf007f5c7f7701207f547f75040165cd1d88' +
                 '6b7ea97e01877e7c92647500687b8292697e6c6c7b7eaa88520144807c7ea86f' +
-                '7bbb7501c17e7c677501577f7768ac',
+                '7bbb758201408801c17e7c677501577f7768ac',
         );
     });
 
@@ -90,7 +90,7 @@ describe('AgoraPartial.script ALP', () => {
             scriptLen: 0x7f,
         });
         agoraPartial.updateScriptLen();
-        expect(agoraPartial.scriptLen).to.equal(217);
+        expect(agoraPartial.scriptLen).to.equal(221);
         expect(toHex(agoraPartial.script().bytecode)).to.equal(
             '4c78534c5032000453454e448f8e8d8c8b8a898887868584838281807f7e7d7c' +
                 '7b7a797877767574737271706a504b41475230075041525449414c0202785634' +
@@ -100,9 +100,10 @@ describe('AgoraPartial.script ALP', () => {
                 '2a7f757892635359807e780478563412965667525968807e5279047856341296' +
                 '54807e827c7e5379012a7f777c7e825980bc7c7e0200007e7b05315476980093' +
                 '0532547698009656807e041976a914707501577f77a97e0288ac7e7e6b7d0222' +
-                '0258800317a9147e024c7872587d807e7e7e01ab7e537901257f7702d9007f5c' +
+                '0258800317a9147e024c7872587d807e7e7e01ab7e537901257f7702dd007f5c' +
                 '7f7701207f547f75040165cd1d886b7ea97e01877e7c92647500687b8292697e' +
-                '6c6c7b7eaa88520144807c7ea86f7bbb7501c17e7c677501577f7768ac',
+                '6c6c7b7eaa88520144807c7ea86f7bbb758201408801c17e7c677501577f7768' +
+                'ac',
         );
     });
 
@@ -118,7 +119,7 @@ describe('AgoraPartial.script ALP', () => {
             scriptLen: 0x7f,
         });
         agoraPartial.updateScriptLen();
-        expect(agoraPartial.scriptLen).to.equal(220);
+        expect(agoraPartial.scriptLen).to.equal(224);
         expect(toHex(agoraPartial.script().bytecode)).to.equal(
             '4c78534c5032000453454e448f8e8d8c8b8a898887868584838281807f7e7d7c' +
                 '7b7a797877767574737271706a504b41475230075041525449414c0303ffffff' +
@@ -128,9 +129,10 @@ describe('AgoraPartial.script ALP', () => {
                 '012a7f75789263535a807e7804ffffff7f965667525a68807e527904ffffff7f' +
                 '965480537f757e827c7e5379012a7f777c7e825980bc7c7e030000007e7b04fe' +
                 'ffff7f9304ffffff7f9655807e041976a914707501577f77a97e0288ac7e7e6b' +
-                '7d02220258800317a9147e024c7872587d807e7e7e01ab7e537901257f7702dc' +
+                '7d02220258800317a9147e024c7872587d807e7e7e01ab7e537901257f7702e0' +
                 '007f5c7f7701207f547f75040165cd1d886b7ea97e01877e7c92647500687b82' +
-                '92697e6c6c7b7eaa88520144807c7ea86f7bbb7501c17e7c677501577f7768ac',
+                '92697e6c6c7b7eaa88520144807c7ea86f7bbb758201408801c17e7c67750157' +
+                '7f7768ac',
         );
     });
 
@@ -146,7 +148,7 @@ describe('AgoraPartial.script ALP', () => {
             scriptLen: 0x7f,
         });
         agoraPartial.updateScriptLen();
-        expect(agoraPartial.scriptLen).to.equal(209);
+        expect(agoraPartial.scriptLen).to.equal(213);
         expect(toHex(agoraPartial.script().bytecode)).to.equal(
             '4c78534c5032000453454e448f8e8d8c8b8a898887868584838281807f7e7d7c' +
                 '7b7a797877767574737271706a504b41475230075041525449414c0304ff6f00' +
@@ -156,9 +158,9 @@ describe('AgoraPartial.script ALP', () => {
                 '789263535a807e7802ff6f965667525a68807e527902ff6f965480537f757e82' +
                 '7c7e5379012a7f777c7e825980bc7c7e04000000007e7b02fe5f9302ff5f9654' +
                 '807e041976a914707501577f77a97e0288ac7e7e6b7d02220258800317a9147e' +
-                '024c7872587d807e7e7e01ab7e537901257f7702d1007f5c7f7701207f547f75' +
+                '024c7872587d807e7e7e01ab7e537901257f7702d5007f5c7f7701207f547f75' +
                 '040165cd1d886b7ea97e01877e7c92647500687b8292697e6c6c7b7eaa885201' +
-                '44807c7ea86f7bbb7501c17e7c677501577f7768ac',
+                '44807c7ea86f7bbb758201408801c17e7c677501577f7768ac',
         );
     });
 });

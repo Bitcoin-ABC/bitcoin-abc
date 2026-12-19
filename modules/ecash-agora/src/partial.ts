@@ -711,6 +711,30 @@ export class AgoraPartial {
     }
 
     public script(): Script {
+        return this._script(true);
+    }
+
+    /**
+     * Build the legacy pre-5.0 covenant Script (without 64-byte Schnorr
+     * enforcement) solely for canceling existing pre-5.0 offers.
+     */
+    public legacyScript(): Script {
+        const legacy = new AgoraPartial({
+            ...this,
+            scriptLen: 0x7f,
+        });
+        let measuredLength = legacy._script(false).cutOutCodesep(0)
+            .bytecode.length;
+        if (measuredLength > 0x7f) {
+            legacy.scriptLen = 0x80;
+            measuredLength = legacy._script(false).cutOutCodesep(0)
+                .bytecode.length;
+        }
+        legacy.scriptLen = measuredLength;
+        return legacy._script(false);
+    }
+
+    private _script(enforceSchnorr: boolean): Script {
         const [covenantConsts, tokenIntroLen] = this.covenantConsts();
 
         // Serialize scaled tokens as 8-byte little endian.
@@ -1048,6 +1072,11 @@ export class AgoraPartial {
             OP_CHECKDATASIGVERIFY,
             // OP_DROP(preimageSha256)
             OP_DROP,
+            // Enforce 64-byte Schnorr covenantSig to prevent ECDSA key-substitution
+            // forgeries when covenantPk is taker-supplied.
+            ...(enforceSchnorr
+                ? [OP_SIZE, pushNumberOp(64), OP_EQUALVERIFY]
+                : []),
             // sigHashFlags = [ALL_ANYONECANPAY_BIP143]
             pushBytesOp(new Uint8Array([ALL_ANYONECANPAY_BIP143.toInt()])),
             // covenantSigFlagged = OP_CAT(covenantSig, sigHashFlags)

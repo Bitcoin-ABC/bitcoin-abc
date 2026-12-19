@@ -117,6 +117,12 @@ export class AgoraOffer {
     public token: Token;
     public status: AgoraOfferStatus;
     public takenInfo?: TakenInfo;
+    /**
+     * Populated only when the on-chain UTXO matches the pre-5.0 legacy P2SH.
+     * Used strictly for canceling/relisting existing legacy offers; never for
+     * accepting or creating offers.
+     */
+    public legacyCancelRedeemScript?: Script;
 
     public constructor(params: {
         variant: AgoraOfferVariant;
@@ -125,6 +131,7 @@ export class AgoraOffer {
         token: Token;
         status: AgoraOfferStatus;
         takenInfo?: TakenInfo;
+        legacyCancelRedeemScript?: Script;
     }) {
         this.variant = params.variant;
         this.outpoint = params.outpoint;
@@ -133,6 +140,9 @@ export class AgoraOffer {
         this.status = params.status;
         if (typeof this.takenInfo !== 'undefined') {
             this.takenInfo = params.takenInfo;
+        }
+        if (params.legacyCancelRedeemScript !== undefined) {
+            this.legacyCancelRedeemScript = params.legacyCancelRedeemScript;
         }
     }
 
@@ -393,6 +403,11 @@ export class AgoraOffer {
         acceptedAtoms?: bigint;
         allowUnspendable?: boolean;
     }): TxBuilder {
+        if (this.legacyCancelRedeemScript !== undefined) {
+            throw new Error(
+                'Cannot accept legacy pre-5.0 Agora offer; maker must cancel and relist',
+            );
+        }
         switch (this.variant.type) {
             case 'ONESHOT':
                 // Refuse accepts that would not assign the offered token to the
@@ -736,7 +751,7 @@ export class AgoraOffer {
         // Required input to cancel the tx
         const inputs: TxBuilderInput[] = [
             {
-                input: this.txBuilderInput,
+                input: this._cancelTxBuilderInput(),
                 signatory: cancelSignatory,
             },
         ];
@@ -989,12 +1004,25 @@ export class AgoraOffer {
             inputs: [
                 ...params.fuelInputs,
                 {
-                    input: this.txBuilderInput,
+                    input: this._cancelTxBuilderInput(),
                     signatory,
                 },
             ],
             outputs,
         });
+    }
+
+    private _cancelTxBuilderInput(): TxInput {
+        if (this.legacyCancelRedeemScript === undefined) {
+            return this.txBuilderInput;
+        }
+        return {
+            ...this.txBuilderInput,
+            signData: {
+                ...this.txBuilderInput.signData!,
+                redeemScript: this.legacyCancelRedeemScript,
+            },
+        };
     }
 
     /**
@@ -1471,6 +1499,15 @@ export class Agora {
             enforcedOutputs,
             cancelPk,
         });
+        const redeemScript = agoraOneshot.script();
+        let legacyCancelRedeemScript: Script | undefined;
+        const legacyScript = agoraOneshot.legacyScript();
+        const legacyP2shHex = toHex(
+            Script.p2sh(shaRmd160(legacyScript.bytecode)).bytecode,
+        );
+        if (utxo.script === legacyP2shHex) {
+            legacyCancelRedeemScript = legacyScript;
+        }
         return new AgoraOffer({
             variant: {
                 type: 'ONESHOT',
@@ -1481,11 +1518,12 @@ export class Agora {
                 prevOut: utxo.outpoint,
                 signData: {
                     sats: utxo.sats,
-                    redeemScript: agoraOneshot.script(),
+                    redeemScript,
                 },
             },
             token: utxo.token,
             status,
+            legacyCancelRedeemScript,
         });
     }
 
@@ -1623,6 +1661,21 @@ export class Agora {
         if (redeemScript.bytecode.length > MAX_REDEEM_SCRIPT_BYTES) {
             return undefined;
         }
+        let legacyCancelRedeemScript: Script | undefined;
+        try {
+            const legacyScript = agoraPartial.legacyScript();
+            const legacyP2shHex = toHex(
+                Script.p2sh(shaRmd160(legacyScript.bytecode)).bytecode,
+            );
+            if (
+                utxo.script === legacyP2shHex &&
+                legacyScript.bytecode.length <= MAX_REDEEM_SCRIPT_BYTES
+            ) {
+                legacyCancelRedeemScript = legacyScript;
+            }
+        } catch {
+            // Ignore if legacy script cannot be constructed
+        }
         return new AgoraOffer({
             variant: {
                 type: 'PARTIAL',
@@ -1638,6 +1691,7 @@ export class Agora {
             },
             token: utxo.token,
             status,
+            legacyCancelRedeemScript,
         });
     }
 }

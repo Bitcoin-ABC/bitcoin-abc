@@ -38,7 +38,7 @@ const agoraPartialCachetAlphaOne = new AgoraPartial({
     numSatsTruncBytes: 1,
     numAtomsTruncBytes: 0,
     scaledTruncAtomsPerTruncSat: 5497n,
-    scriptLen: 214,
+    scriptLen: 218,
     tokenId: 'aed861a31b96934b88c0252ede135cb9700d7649f69191235087a3030e553cb1',
     tokenProtocol: 'SLP',
     atomsScaleFactor: 214747n,
@@ -200,11 +200,11 @@ const vectors: {
                 agoraOffer: agoraOfferCachetAlphaOne,
                 // acceptFeeSats 1182n
                 // askedSats 5460736n
-                // requiredSats 5461918n
-                utxos: [{ sats: 5461918n }] as unknown as ScriptUtxo[],
+                // requiredSats 5461926n
+                utxos: [{ sats: 5461926n }] as unknown as ScriptUtxo[],
                 acceptedAtoms: 546n,
                 feePerKb: 1000n,
-                returned: [{ sats: 5461918n }] as unknown as ScriptUtxo[],
+                returned: [{ sats: 5461926n }] as unknown as ScriptUtxo[],
             },
             {
                 description:
@@ -213,10 +213,10 @@ const vectors: {
                 // acceptFeeSats 2376n
                 // askedSats 5460736n
                 // requiredSats 5463112
-                utxos: [{ sats: 5463112n }] as unknown as ScriptUtxo[],
+                utxos: [{ sats: 5463128n }] as unknown as ScriptUtxo[],
                 acceptedAtoms: 546n,
                 feePerKb: 2010n,
-                returned: [{ sats: 5463112n }] as unknown as ScriptUtxo[],
+                returned: [{ sats: 5463128n }] as unknown as ScriptUtxo[],
             },
             {
                 description: 'Two inputs exactly covering the price + fee',
@@ -225,13 +225,13 @@ const vectors: {
                 // askedSats 5460736n
                 // requiredSats 5462059n
                 utxos: [
-                    { sats: 5461917n },
+                    { sats: 5461925n },
                     { sats: 142n },
                 ] as unknown as ScriptUtxo[],
                 acceptedAtoms: 546n,
                 feePerKb: 1000n,
                 returned: [
-                    { sats: 5461917n },
+                    { sats: 5461925n },
                     { sats: 142n },
                 ] as unknown as ScriptUtxo[],
             },
@@ -242,14 +242,14 @@ const vectors: {
                 // askedSats 5460736n
                 // requiredSats 5462059n
                 utxos: [
-                    { sats: 5461917n },
+                    { sats: 5461925n },
                     { sats: 141n },
                     { sats: 142n },
                 ] as unknown as ScriptUtxo[],
                 acceptedAtoms: 546n,
                 feePerKb: 1000n,
                 returned: [
-                    { sats: 5461917n },
+                    { sats: 5461925n },
                     { sats: 141n },
                     { sats: 142n },
                 ] as unknown as ScriptUtxo[],
@@ -260,7 +260,7 @@ const vectors: {
                 description:
                     'We throw an error if available utxos can only cover 1 satoshi less than price + fee',
                 agoraOffer: agoraOfferCachetAlphaOne,
-                utxos: [{ sats: 5461917n }] as unknown as ScriptUtxo[],
+                utxos: [{ sats: 5461925n }] as unknown as ScriptUtxo[],
                 acceptedAtoms: 546n,
                 feePerKb: 1000n,
                 error: 'Insufficient utxos to accept this offer',
@@ -275,10 +275,10 @@ const vectors: {
                 oneshotOffer: heismanNftOneOffer,
                 // acceptFeeSats 740n
                 // askedSats 5000000000n
-                // requiredSats 5000000740n
-                utxos: [{ sats: 5000000740n }] as unknown as ScriptUtxo[],
+                // requiredSats 5000000744n
+                utxos: [{ sats: 5000000744n }] as unknown as ScriptUtxo[],
                 feePerKb: 1000n,
-                returned: [{ sats: 5000000740n }] as unknown as ScriptUtxo[],
+                returned: [{ sats: 5000000744n }] as unknown as ScriptUtxo[],
             },
             {
                 description:
@@ -286,24 +286,24 @@ const vectors: {
                 oneshotOffer: heismanNftOneOffer,
                 // acceptFeeSats 1488n
                 // askedSats 5000000000n
-                // requiredSats 5000001488n
-                utxos: [{ sats: 5000001488n }] as unknown as ScriptUtxo[],
+                // requiredSats 5000001496n
+                utxos: [{ sats: 5000001496n }] as unknown as ScriptUtxo[],
                 feePerKb: 2010n,
-                returned: [{ sats: 5000001488n }] as unknown as ScriptUtxo[],
+                returned: [{ sats: 5000001496n }] as unknown as ScriptUtxo[],
             },
             {
                 description: 'Two inputs exactly covering the price + fee',
                 oneshotOffer: heismanNftOneOffer,
                 // acceptFeeSats 740n
                 // askedSats 5000000000n
-                // requiredSats 5000000740n
+                // requiredSats 5000000744n
                 utxos: [
-                    { sats: 5000000739n },
+                    { sats: 5000000743n },
                     { sats: 142n },
                 ] as unknown as ScriptUtxo[],
                 feePerKb: 1000n,
                 returned: [
-                    { sats: 5000000739n },
+                    { sats: 5000000743n },
                     { sats: 142n },
                 ] as unknown as ScriptUtxo[],
             },
@@ -314,13 +314,13 @@ const vectors: {
                 // askedSats 5000000000n
                 // requiredSats 5000000881n
                 utxos: [
-                    { sats: 5000000739n },
+                    { sats: 5000000743n },
                     { sats: 141n },
                     { sats: 142n },
                 ] as unknown as ScriptUtxo[],
                 feePerKb: 1000n,
                 returned: [
-                    { sats: 5000000739n },
+                    { sats: 5000000743n },
                     { sats: 141n },
                     { sats: 142n },
                 ] as unknown as ScriptUtxo[],
@@ -331,7 +331,7 @@ const vectors: {
                 description:
                     'We throw an error if available utxos can only cover 1 satoshi less than price + fee',
                 oneshotOffer: heismanNftOneOffer,
-                utxos: [{ sats: 5000000739n }] as unknown as ScriptUtxo[],
+                utxos: [{ sats: 5000000743n }] as unknown as ScriptUtxo[],
                 feePerKb: 1000n,
                 error: 'Insufficient utxos to accept this offer',
             },
@@ -343,31 +343,31 @@ const vectors: {
                 description:
                     'We can get a single fuel input to cancel the offer, if the wallet has one exactly covering the fee',
                 agoraOffer: agoraOfferCachetAlphaOne,
-                // cancelFeeSats 719n
-                utxos: [{ sats: 719n }] as unknown as ScriptUtxo[],
+                // cancelFeeSats 723n
+                utxos: [{ sats: 723n }] as unknown as ScriptUtxo[],
                 feePerKb: 1000n,
-                returned: [{ sats: 719n }] as unknown as ScriptUtxo[],
+                returned: [{ sats: 723n }] as unknown as ScriptUtxo[],
             },
             {
                 description:
                     'We can get a single fuel input to cancel the offer, if the wallet has one exactly covering the fee, at a higher than min fee',
                 agoraOffer: agoraOfferCachetAlphaOne,
                 // cancelFeeSats 1446
-                utxos: [{ sats: 1446n }] as unknown as ScriptUtxo[],
+                utxos: [{ sats: 1454n }] as unknown as ScriptUtxo[],
                 feePerKb: 2010n,
-                returned: [{ sats: 1446n }] as unknown as ScriptUtxo[],
+                returned: [{ sats: 1454n }] as unknown as ScriptUtxo[],
             },
             {
                 description: 'Two inputs exactly covering the fee',
                 agoraOffer: agoraOfferCachetAlphaOne,
                 // cancelFeeSats 860n
                 utxos: [
-                    { sats: 718n },
+                    { sats: 722n },
                     { sats: 142n },
                 ] as unknown as ScriptUtxo[],
                 feePerKb: 1000n,
                 returned: [
-                    { sats: 718n },
+                    { sats: 722n },
                     { sats: 142n },
                 ] as unknown as ScriptUtxo[],
             },
@@ -376,13 +376,13 @@ const vectors: {
                 agoraOffer: agoraOfferCachetAlphaOne,
                 // cancelFeeSats 1001n
                 utxos: [
-                    { sats: 718n },
+                    { sats: 722n },
                     { sats: 141n },
                     { sats: 142n },
                 ] as unknown as ScriptUtxo[],
                 feePerKb: 1000n,
                 returned: [
-                    { sats: 718n },
+                    { sats: 722n },
                     { sats: 141n },
                     { sats: 142n },
                 ] as unknown as ScriptUtxo[],
@@ -393,18 +393,18 @@ const vectors: {
                     'ONESHOT: We can get a single fuel input to cancel the offer, if the wallet has one exactly covering the price + fee',
                 agoraOffer: heismanNftOneOffer,
                 // cancelFeeSats 535
-                utxos: [{ sats: 535n }] as unknown as ScriptUtxo[],
+                utxos: [{ sats: 539n }] as unknown as ScriptUtxo[],
                 feePerKb: 1000n,
-                returned: [{ sats: 535n }] as unknown as ScriptUtxo[],
+                returned: [{ sats: 539n }] as unknown as ScriptUtxo[],
             },
             {
                 description:
                     'ONESHOT: We can get a single fuel input to cancel the offer, if the wallet has one exactly covering the price + fee, at a higher than min fee',
                 agoraOffer: heismanNftOneOffer,
                 // cancelFeeSats 1076
-                utxos: [{ sats: 1076n }] as unknown as ScriptUtxo[],
+                utxos: [{ sats: 1084n }] as unknown as ScriptUtxo[],
                 feePerKb: 2010n,
-                returned: [{ sats: 1076n }] as unknown as ScriptUtxo[],
+                returned: [{ sats: 1084n }] as unknown as ScriptUtxo[],
             },
             {
                 description:
@@ -412,12 +412,12 @@ const vectors: {
                 agoraOffer: heismanNftOneOffer,
                 // cancelFeeSats 676
                 utxos: [
-                    { sats: 534n },
+                    { sats: 538n },
                     { sats: 142n },
                 ] as unknown as ScriptUtxo[],
                 feePerKb: 1000n,
                 returned: [
-                    { sats: 534n },
+                    { sats: 538n },
                     { sats: 142n },
                 ] as unknown as ScriptUtxo[],
             },
@@ -427,13 +427,13 @@ const vectors: {
                 agoraOffer: heismanNftOneOffer,
                 // cancelFeeSats 817
                 utxos: [
-                    { sats: 534n },
+                    { sats: 538n },
                     { sats: 141n },
                     { sats: 142n },
                 ] as unknown as ScriptUtxo[],
                 feePerKb: 1000n,
                 returned: [
-                    { sats: 534n },
+                    { sats: 538n },
                     { sats: 141n },
                     { sats: 142n },
                 ] as unknown as ScriptUtxo[],
@@ -444,7 +444,7 @@ const vectors: {
                 description:
                     'We throw an error if available utxos can only cover 1 satoshi less than fee',
                 agoraOffer: agoraOfferCachetAlphaOne,
-                utxos: [{ sats: 718n }] as unknown as ScriptUtxo[],
+                utxos: [{ sats: 722n }] as unknown as ScriptUtxo[],
                 feePerKb: 1000n,
                 error: 'Insufficient utxos to cancel this offer',
             },
@@ -454,7 +454,7 @@ const vectors: {
                 agoraOffer: heismanNftOneOffer,
                 utxos: [
                     {
-                        sats: 534n,
+                        sats: 538n,
                     },
                 ] as unknown as ScriptUtxo[],
                 feePerKb: 1000n,

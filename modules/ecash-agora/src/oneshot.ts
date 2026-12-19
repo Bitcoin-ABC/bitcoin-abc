@@ -30,6 +30,7 @@ import {
     OP_OVER,
     OP_ROT,
     OP_SHA256,
+    OP_SIZE,
     OP_SPLIT,
     OP_SWAP,
     Script,
@@ -49,6 +50,7 @@ import {
     isPushOp,
     payment,
     pushBytesOp,
+    pushNumberOp,
     readTxOutput,
     sha256d,
     strToBytes,
@@ -96,6 +98,18 @@ export class AgoraOneshot {
 
     /** Build the Script enforcing the Agora offer covenant. */
     public script(): Script {
+        return this._script(true);
+    }
+
+    /**
+     * Build the legacy pre-5.0 covenant Script (without 64-byte Schnorr
+     * enforcement) solely for canceling existing pre-5.0 offers.
+     */
+    public legacyScript(): Script {
+        return this._script(false);
+    }
+
+    private _script(enforceSchnorr: boolean): Script {
         const serEnforcedOutputs = (writer: Writer) => {
             for (const output of this.enforcedOutputs) {
                 writeTxOutput(output, writer);
@@ -144,6 +158,11 @@ export class AgoraOneshot {
             OP_ROT, // -> covenant_sig | preimage_sha256 | covenant_pk
             OP_CHECKDATASIGVERIFY, // verify preimage matches covenant_sig
             OP_DROP, // drop preimage_sha256
+            // Enforce 64-byte Schnorr covenant_sig to prevent ECDSA key-substitution
+            // forgeries when covenant_pk is taker-supplied.
+            ...(enforceSchnorr
+                ? [OP_SIZE, pushNumberOp(64), OP_EQUALVERIFY]
+                : []),
             // push ALL|ANYONECANPAY|BIP143 onto the stack
             pushBytesOp(new Uint8Array([ALL_ANYONECANPAY_BIP143.toInt()])),
             OP_CAT, // append sighash flags onto covenant_sig
