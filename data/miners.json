@@ -314,6 +314,12 @@
       "miner": "ArgfaMining.com",
       "coinbaseHexFragment": "41726766614d696e696e672e636f6d",
       "note": "Payout seen on ArgfaMining blocks (...nxkn); the coinbase tag ArgfaMining.com names the pool."
+    },
+    {
+      "miner": "Lotus pool",
+      "coinbaseHexFragment": "4c6f74757320706f6f6c",
+      "parseMinedBy": true,
+      "note": "Each miner is paid to their own address. Matching is by coinbase tag only."
     }
   ]
 }

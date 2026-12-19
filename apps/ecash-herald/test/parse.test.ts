@@ -687,6 +687,9 @@ describe('parse.js functions', function () {
     });
     it('getMinerFromCoinbaseTx matches each listed output script', function () {
         for (const entry of minerData.miners) {
+            if (typeof entry.outputScript !== 'string') {
+                continue;
+            }
             const outputs = [
                 { outputScript: entry.outputScript, sats: 1n },
             ] as TxOutput[];
@@ -800,6 +803,49 @@ describe('parse.js functions', function () {
                 miners,
             ),
             'iceberg',
+        );
+    });
+    it('getMinerFromCoinbaseTx names Lotus pool from the coinbase tag', function () {
+        const lotusPayout = [
+            {
+                outputScript:
+                    '76a914d91486c7309fb2a3b6f53187545784e59507265088ac',
+                sats: 1n,
+            },
+        ] as TxOutput[];
+        const unknownPayout = [
+            {
+                outputScript:
+                    '76a914000000000000000000000000000000000000000088ac',
+                sats: 1n,
+            },
+        ] as TxOutput[];
+
+        // Tag-only matching: Lotus pool has no outputScript.
+        assert.strictEqual(
+            getMinerFromCoinbaseTx(
+                Buffer.from('/Lotus pool/', 'ascii').toString('hex'),
+                unknownPayout,
+                miners,
+            ),
+            'Lotus pool',
+        );
+
+        // Real coinbase from block 980456, with parseMinedBy.
+        const lotusCoinbase =
+            '03e8f50efabe6d6d026d131abb025a50078560c342d3145f561d' +
+            '5185f72bed88883ba7005ca40287010000000000000000000009' +
+            'c3002612192f4c6f74757320706f6f6c2f6d696e656420627920' +
+            '6e68332f';
+        assert.strictEqual(
+            getMinerFromCoinbaseTx(lotusCoinbase, lotusPayout, miners),
+            'Lotus pool, mined by nh3',
+        );
+
+        // Paying ...ma9l without the Lotus pool tag stays unknown.
+        assert.strictEqual(
+            getMinerFromCoinbaseTx('00', lotusPayout, miners),
+            'unknown, ...ma9l',
         );
     });
     it('guessRejectReason returns the expected guess for all test vectors', async function () {

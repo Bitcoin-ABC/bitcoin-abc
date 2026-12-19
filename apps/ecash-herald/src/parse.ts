@@ -270,8 +270,8 @@ export const getMinerFromCoinbaseTx = (
         }
     }
 
-    // parseMinedBy is set for ViaBTC and CK Pool. The interesting info is
-    // between '/' characters, i.e. /Mined by 260786/. In hex, '/' is 2f.
+    // parseMinedBy is set for ViaBTC, CK Pool, and Lotus pool. The interesting
+    // info is between '/' characters, i.e. /Mined by 260786/. In hex, '/' is 2f.
     if (minerInfo.parseMinedBy && minerInfo.coinbaseHexFragment !== undefined) {
         const infoHexParts = coinbaseScriptsig.split('2f');
 

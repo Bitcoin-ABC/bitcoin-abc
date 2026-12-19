@@ -20,7 +20,8 @@ export interface MinerInfo {
 }
 
 export interface MinerRecord {
-    outputScript: string;
+    /** Absent when the pool pays each miner to their own address. */
+    outputScript?: string;
     miner: string;
     coinbaseHexFragment?: string;
     parseMinedBy?: boolean;
@@ -99,10 +100,19 @@ const minerInfo = (entry: MinerRecord): MinerInfo => {
     return info;
 };
 
+/**
+ * Map key for a tag-only entry. Real output scripts are hex, so this
+ * never matches a coinbase payout. Fragment matching still sees the
+ * MinerInfo via Map.forEach.
+ */
+const tagOnlyMinerKey = (index: number): string => `tag-only:${index}`;
+
 const miners: Miners = {
     dataType: 'Map',
-    value: minerData.miners.map(entry => [
-        entry.outputScript,
+    value: minerData.miners.map((entry, index) => [
+        typeof entry.outputScript === 'string'
+            ? entry.outputScript
+            : tagOnlyMinerKey(index),
         minerInfo(entry),
     ]),
 };

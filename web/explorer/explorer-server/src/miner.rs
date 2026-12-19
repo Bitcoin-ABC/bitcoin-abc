@@ -5,10 +5,11 @@
 //! Block miner names from the shared `data/miners.json` file.
 //!
 //! Herald loads the same file. Match order is: first coinbase output
-//! script, then the last `coinbaseHexFragment` in file order, then the
-//! `parseMinedBy` text (ViaBTC and CK Pool). Otherwise `unknown`, or
-//! `unknown, ...` plus the last four characters of the highest-amount
-//! output that is not the IFP script.
+//! script (entries that list one), then the last `coinbaseHexFragment`
+//! in file order, then the `parseMinedBy` text (ViaBTC, CK Pool, and
+//! Lotus pool). Otherwise `unknown`, or `unknown, ...` plus the last
+//! four characters of the highest-amount output that is not the IFP
+//! script.
 
 use std::sync::OnceLock;
 
@@ -32,7 +33,7 @@ struct MinerDataFile {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct MinerRecord {
-    output_script: String,
+    output_script: Option<String>,
     miner: String,
     coinbase_hex_fragment: Option<String>,
     #[serde(default)]
@@ -89,18 +90,17 @@ fn miner_from_outputs<'a>(
 ) -> Option<&'a MinerRecord> {
     for output in outputs {
         let script_hex = hex::encode(output.script);
-        if let Some(miner) = miners
-            .iter()
-            .find(|miner| miner.output_script == script_hex)
-        {
+        if let Some(miner) = miners.iter().find(|miner| {
+            miner.output_script.as_deref() == Some(script_hex.as_str())
+        }) {
             return Some(miner);
         }
     }
     None
 }
 
-/// ViaBTC and CK Pool append the text that follows their tag. IceBerg and
-/// iceberg are returned on their own, as herald does.
+/// ViaBTC, CK Pool, and Lotus pool append the text that follows their tag.
+/// IceBerg and iceberg are returned on their own, as herald does.
 fn refine_mined_by(miner: &MinerRecord, coinbase: &[u8]) -> String {
     if !miner.parse_mined_by {
         return miner.miner.clone();
@@ -200,7 +200,10 @@ mod tests {
         let data = miner_data();
         assert!(data.miners.len() > 40);
         for miner in &data.miners {
-            let script = hex::decode(&miner.output_script).unwrap();
+            let Some(output_script) = &miner.output_script else {
+                continue;
+            };
+            let script = hex::decode(output_script).unwrap();
             let outputs = [one_output(&script, 1)];
             assert_eq!(
                 identify_miner(&[0x00], &outputs),
@@ -306,6 +309,47 @@ mod tests {
         assert_eq!(
             identify_miner(coinbase, &[]),
             "ViaBTC, Mined by zuberjawan"
+        );
+    }
+
+    #[test]
+    fn lotus_pool_matches_by_coinbase_tag_only() {
+        let unknown =
+            hex::decode("76a914000000000000000000000000000000000000000088ac")
+                .unwrap();
+        let outputs = [one_output(&unknown, 1)];
+        assert_eq!(identify_miner(b"/Lotus pool/", &outputs), "Lotus pool");
+    }
+
+    #[test]
+    fn lotus_pool_parse_mined_by_from_block_980456() {
+        // Coinbase from block 980456: /Lotus pool/mined by nh3/
+        let coinbase = hex::decode(concat!(
+            "03e8f50efabe6d6d026d131abb025a50078560c342d3145f561d",
+            "5185f72bed88883ba7005ca40287010000000000000000000009",
+            "c3002612192f4c6f74757320706f6f6c2f6d696e656420627920",
+            "6e68332f",
+        ))
+        .unwrap();
+        let payout =
+            hex::decode("76a914d91486c7309fb2a3b6f53187545784e59507265088ac")
+                .unwrap();
+        let outputs = [one_output(&payout, 1)];
+        assert_eq!(
+            identify_miner(&coinbase, &outputs),
+            "Lotus pool, mined by nh3"
+        );
+    }
+
+    #[test]
+    fn lotus_payout_without_the_tag_stays_unknown() {
+        let payout =
+            hex::decode("76a914d91486c7309fb2a3b6f53187545784e59507265088ac")
+                .unwrap();
+        let outputs = [one_output(&payout, 1)];
+        assert_eq!(
+            identify_miner(b"no-pool-tag", &outputs),
+            "unknown, ...ma9l"
         );
     }
 }
