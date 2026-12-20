@@ -1410,7 +1410,8 @@ export class WsEndpoint {
         let msg: proto.WsMsg;
         try {
             const data =
-                typeof window === 'undefined'
+                typeof (globalThis as { window?: unknown }).window ===
+                'undefined'
                     ? // NodeJS
                       (wsMsg.data as Uint8Array)
                     : // Browser

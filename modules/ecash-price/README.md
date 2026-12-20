@@ -210,3 +210,4 @@ Provider-specific configuration is passed to each provider's constructor, allowi
 ## Changelog
 
 - 1.1.0 - Add `CoinMarketCapProvider` (optional API key; keyless Public API by default) [D20727](https://reviews.bitcoinabc.org/D20727)
+- 1.1.1 - Publish the built `dist` again, including the `.d.ts` type declarations [D21423](https://reviews.bitcoinabc.org/D21423)

@@ -1,8 +1,12 @@
 {
     "name": "ecash-price",
-    "version": "1.1.0",
+    "version": "1.1.1",
     "description": "Library for fetching XEC prices",
     "main": "dist/index.js",
+    "files": [
+        "dist",
+        "src"
+    ],
     "types": "dist/index.d.ts",
     "author": "Bitcoin ABC",
     "license": "MIT",

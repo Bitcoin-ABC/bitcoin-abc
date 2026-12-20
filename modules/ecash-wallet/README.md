@@ -436,3 +436,7 @@ Requires Chronik's `POST /script/batch/summary` endpoint (**Chronik server >= 0.
 # 6.2.9 [D21340](https://reviews.bitcoinabc.org/D21340)
 
 - Patch bump to catch the latest `ecash-lib`
+
+# 6.2.10 [D21423](https://reviews.bitcoinabc.org/D21423)
+
+- Publish the built `dist` again, so the compiled wallet files are included in the package

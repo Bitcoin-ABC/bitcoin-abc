@@ -1,8 +1,12 @@
 {
     "name": "b58-ts",
-    "version": "0.1.1",
+    "version": "0.1.2",
     "description": "Pure TS base58 en-/decoding",
     "main": "dist/index.js",
+    "files": [
+        "dist",
+        "index.ts"
+    ],
     "types": "dist/index.d.ts",
     "author": "Tobias Ruck",
     "license": "MIT",

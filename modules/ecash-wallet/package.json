@@ -1,8 +1,13 @@
 {
     "name": "ecash-wallet",
-    "version": "6.2.9",
+    "version": "6.2.10",
     "description": "An ecash wallet class. Manage keys, build and broadcast txs. Includes support for tokens and agora.",
     "main": "dist/index.js",
+    "files": [
+        "dist",
+        "src",
+        "index.ts"
+    ],
     "scripts": {
         "test": "mocha --require mocha-suppress-logs --import=tsx ./src/*.test.ts",
         "integration-tests": "mocha --import=tsx ./test/*.test.ts --timeout 60000",

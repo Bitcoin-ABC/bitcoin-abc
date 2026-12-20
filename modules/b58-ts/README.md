@@ -29,3 +29,7 @@ decodeBase58('1111111111');
 **0.1.1**
 
 - Fix padding of the leading zeroes during encoding [D20746](https://reviews.bitcoinabc.org/D20746)
+
+**0.1.2**
+
+- Publish the built `dist` again, including the `.d.ts` type declarations [D21423](https://reviews.bitcoinabc.org/D21423)

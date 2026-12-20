@@ -114,3 +114,7 @@ CI: `ecash-parse-tests` and dependent jobs (e.g. `cashtab-tests`) build this pac
 ### 1.0.5 [D20906](https://reviews.bitcoinabc.org/D20906)
 
 - Patch bump to catch the latest `chronik-client`, `ecash-lib`, and `ecash-agora`
+
+### 1.0.6 [D21423](https://reviews.bitcoinabc.org/D21423)
+
+- Publish the built `dist` again, including the `.d.ts` type declarations

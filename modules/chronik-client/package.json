@@ -1,9 +1,15 @@
 {
     "name": "chronik-client",
-    "version": "4.4.0",
+    "version": "4.4.1",
     "description": "A client for accessing the Chronik Indexer API",
     "main": "dist/index.js",
     "types": "dist/index.d.ts",
+    "files": [
+        "dist",
+        "src",
+        "proto",
+        "index.ts"
+    ],
     "author": "Tobias Ruck",
     "license": "MIT",
     "scripts": {
