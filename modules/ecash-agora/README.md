@@ -466,3 +466,7 @@ Running from `bitcoin-abc/modules/ecash-agora` if your build dir is `bitcoin-abc
 
 - Enforce 64-byte Schnorr covenant signatures (`OP_SIZE 64 OP_EQUALVERIFY`) in `AgoraPartial`, `AgoraOneshot`, and `agora.py`
 - Breaking covenant script change: new offers use a new P2SH script hash and require the updated `agora.py` on Chronik nodes; retains cancel-only fallback for pre-5.0 offers so makers can cancel existing listings after upgrading (accepting or creating legacy offers is not permitted)
+
+### 5.0.1 [D21425](https://reviews.bitcoinabc.org/D21425)
+
+- Patch bump to catch the latest `chronik-client` and `ecash-wallet`
