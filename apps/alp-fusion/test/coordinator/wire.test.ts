@@ -61,6 +61,7 @@ import {
     signOwnedInputs,
 } from '../../src/tx/sign.js';
 import type { FusionTokenOutput } from '../../src/tx/types.js';
+import { listenMockSocks5 } from '../protocol/helpers/mockSocks5.js';
 
 const TOKEN_ID =
     '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
@@ -1246,6 +1247,86 @@ describe('FusionCoordinator wire round', function () {
             expect(results.every(r => r.status === 'rejected')).to.equal(true);
             const msg = (results[0] as PromiseRejectedResult).reason as Error;
             expect(msg.message).to.match(/not conserved|atom burn|Pedersen/i);
+        } finally {
+            await coord.close();
+        }
+    });
+
+    it('sends covert connections through the same SOCKS5 proxy as control', async () => {
+        const pair = pairPlayers(44, 45);
+        const coord = new FusionCoordinator({
+            minPlayers: 2,
+            atomTiers: [50n],
+            recvTimeoutMs: 5_000,
+            roundTimeoutMs: 8_000,
+        });
+        await coord.start('127.0.0.1');
+        const proxy = await listenMockSocks5({ requireAuth: true });
+        try {
+            await Promise.all([
+                runWireRound({
+                    host: '127.0.0.1',
+                    port: coord.controlPort,
+                    connect: {
+                        socks5: {
+                            host: '127.0.0.1',
+                            port: proxy.port,
+                            username: 'control',
+                            password: 'control',
+                        },
+                    },
+                    tokenId: TOKEN_ID,
+                    atomTier: 50n,
+                    minPlayers: 2,
+                    contribution: pair.a,
+                    recvTimeoutMs: 5_000,
+                    covertTimeoutMs: 5_000,
+                }),
+                joinRound(coord, pair.b),
+            ]);
+            const covertLogins = proxy.logins.filter(
+                login => login !== 'control:control',
+            );
+            expect(proxy.logins).to.include('control:control');
+            // One covert connection per component, each with its own login
+            const components = contributionToComponents(pair.a).length;
+            expect(covertLogins).to.have.length(components);
+            expect(new Set(covertLogins).size).to.equal(components);
+        } finally {
+            await coord.close();
+            await proxy.close();
+        }
+    });
+
+    it('refuses plaintext covert connections when the client requires TLS', async () => {
+        const pair = pairPlayers(46, 47);
+        const coord = new FusionCoordinator({
+            minPlayers: 2,
+            atomTiers: [50n],
+            recvTimeoutMs: 2_000,
+            roundTimeoutMs: 2_000,
+        });
+        await coord.start('127.0.0.1');
+        try {
+            const [wantsTls] = await Promise.allSettled([
+                runWireRound({
+                    host: '127.0.0.1',
+                    port: coord.controlPort,
+                    connect: { ssl: true },
+                    // No certificate needed: only the covert leg is tested
+                    dialControl: () => connect('127.0.0.1', coord.controlPort),
+                    tokenId: TOKEN_ID,
+                    atomTier: 50n,
+                    minPlayers: 2,
+                    contribution: pair.a,
+                    recvTimeoutMs: 2_000,
+                }),
+                joinRound(coord, pair.b, { recvTimeoutMs: 2_000 }),
+            ]);
+            expect(wantsTls.status).to.equal('rejected');
+            if (wantsTls.status === 'rejected') {
+                expect(String(wantsTls.reason)).to.match(/requires TLS/);
+            }
         } finally {
             await coord.close();
         }

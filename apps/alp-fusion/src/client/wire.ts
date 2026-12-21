@@ -287,6 +287,14 @@ export async function runWireRound(
             if (typeof covertPort !== 'number') {
                 throw new Error('FusionBegin.covertPort: expected number');
             }
+            const covertSsl = Boolean(begin.payload.covertSsl);
+            // Don't let the coordinator turn off TLS this client asked for
+            if (opts.connect?.ssl && !covertSsl && !opts.dialCovert) {
+                throw new Error(
+                    'coordinator offers plaintext covert connections, ' +
+                        'but this client requires TLS',
+                );
+            }
 
             const start = await recvServerSkipStatus(conn, types, recvMs);
             if (start.field === 'error') {
@@ -348,7 +356,9 @@ export async function runWireRound(
             const covert = new CovertSubmitter({
                 destHost: covertDomain,
                 destPort: covertPort,
-                ssl: Boolean(begin.payload.covertSsl),
+                ssl: covertSsl,
+                // Same proxy as control, or covert sockets show the real IP
+                socks5: opts.connect?.socks5,
                 numSlots: components.length,
                 randSpanMs: opts.covertRandSpanMs ?? 0,
                 submitTimeoutMs: opts.covertTimeoutMs ?? 5_000,
