@@ -59,6 +59,7 @@ import Header from 'components/Header';
 import { Bounce, ToastContainer, toast } from 'react-toastify';
 import PullToRefresh from 'components/Common/PullToRefresh';
 import AppUpdatePrompt from 'components/App/AppUpdatePrompt';
+import LegacyAgoraOffersPrompt from 'components/App/LegacyAgoraOffersPrompt';
 import BiometricStartupGate from 'components/App/BiometricStartupGate';
 import PushNotificationRegistrar from 'components/App/PushNotificationRegistrar';
 import {
@@ -321,6 +322,7 @@ const App = () => {
                     }
                 >
                     <AppUpdatePrompt />
+                    <LegacyAgoraOffersPrompt />
                     <WalletBody>
                         <WalletCtn showFooter={hasWallet}>
                             {!cashtabLoaded ? (
