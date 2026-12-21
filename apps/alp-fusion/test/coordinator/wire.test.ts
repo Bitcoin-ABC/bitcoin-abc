@@ -34,7 +34,12 @@ import {
     buildPlayerCommit,
     readBlindSigScalars,
 } from '../../src/protocol/commit.js';
-import { MAX_PLAYERS, PROTOCOL_VERSION } from '../../src/protocol/constants.js';
+import {
+    MAX_FRAME_PAYLOAD_BYTES,
+    MAX_PLAYERS,
+    MAX_POOLS_PER_SESSION,
+    PROTOCOL_VERSION,
+} from '../../src/protocol/constants.js';
 import {
     connect,
     listen,
@@ -1386,6 +1391,71 @@ describe('FusionCoordinator wire round', function () {
         }
     });
 
+    it('refuses a session that joins too many pools', async () => {
+        const coord = new FusionCoordinator({ minPlayers: 2 });
+        await coord.start('127.0.0.1');
+        try {
+            const atLimit = await joinPools(
+                coord,
+                manyPools('a', MAX_POOLS_PER_SESSION),
+            );
+            expect(atLimit.reply.field).to.equal('poolstatusupdate');
+            const tooMany = await joinPools(
+                coord,
+                manyPools('b', MAX_POOLS_PER_SESSION + 1),
+            );
+            expect(tooMany.reply.field).to.equal('error');
+            expect(tooMany.reply.payload.message).to.equal(
+                `too many pools, the limit is ${MAX_POOLS_PER_SESSION}`,
+            );
+        } finally {
+            await coord.close();
+        }
+    });
+
+    it('sends a session only the status of pools it joined', async () => {
+        const coord = new FusionCoordinator({ minPlayers: 2 });
+        await coord.start('127.0.0.1');
+        try {
+            await joinPools(coord, manyPools('a', 5));
+            const { reply } = await joinPools(coord, manyPools('b', 1));
+            expect(reply.field).to.equal('poolstatusupdate');
+            const statuses = reply.payload.statuses as {
+                key: { tokenId: Uint8Array };
+            }[];
+            expect(statuses).to.have.length(1);
+            expect(toHexish(statuses[0].key.tokenId)).to.equal(
+                toHexish(manyPools('b', 1)[0].tokenId),
+            );
+        } finally {
+            await coord.close();
+        }
+    });
+
+    it('still reaches a session after one message failed to send', async () => {
+        const coord = new FusionCoordinator({ minPlayers: 2 });
+        await coord.start('127.0.0.1');
+        try {
+            const types = await getTypes();
+            const { conn } = await joinPools(coord, manyPools('a', 1));
+            const session = [...coord['sessions'].values()][0];
+            let threw: Error | undefined;
+            try {
+                await coord['send'](session, 'error', {
+                    message: 'x'.repeat(MAX_FRAME_PAYLOAD_BYTES),
+                });
+            } catch (err) {
+                threw = err as Error;
+            }
+            expect(threw?.message).to.equal('Message too large');
+            await coord['send'](session, 'error', { message: 'still here' });
+            const next = await recvSkipStatus(conn, types, 2_000);
+            expect(next.payload.message).to.equal('still here');
+        } finally {
+            await coord.close();
+        }
+    });
+
     it('unregisters a disconnected waiter so a later join is not a ghost ready pool', async () => {
         const coord = new FusionCoordinator({
             minPlayers: 2,
@@ -2273,6 +2343,42 @@ function joinRound(
         recvTimeoutMs: timeouts.recvTimeoutMs ?? 5_000,
         covertTimeoutMs: timeouts.covertTimeoutMs ?? 5_000,
     });
+}
+
+function manyPools(
+    tag: string,
+    count: number,
+): { tokenId: Buffer; atomTier: bigint }[] {
+    return Array.from({ length: count }, (_, i) => ({
+        tokenId: Buffer.from(sha256(Buffer.from(`${tag}${i}`))),
+        atomTier: 50n,
+    }));
+}
+
+/** Hello and JoinPools, then the coordinator's first answer. */
+async function joinPools(
+    coord: FusionCoordinator,
+    pools: { tokenId: Buffer; atomTier: bigint }[],
+): Promise<{
+    conn: FusionConnection;
+    reply: { field: string; payload: Record<string, unknown> };
+}> {
+    const types = await getTypes();
+    const conn = await connect('127.0.0.1', coord.controlPort);
+    await conn.sendMessage(
+        encodeMessage(types.ClientMessage, 'clienthello', {
+            version: PROTOCOL_VERSION,
+        }),
+    );
+    await conn.recvMessage(3_000);
+    await conn.sendMessage(
+        encodeMessage(types.ClientMessage, 'joinpools', { pools, tags: [] }),
+    );
+    const reply = decodeMessage(
+        types.ServerMessage,
+        await conn.recvMessage(3_000),
+    );
+    return { conn, reply };
 }
 
 async function recvSkipStatus(

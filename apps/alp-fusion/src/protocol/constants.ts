@@ -102,6 +102,12 @@ export const FUSE_LOOP = {
  */
 export const FRAME_MAGIC = fromHex('765be8b4e4396dcf');
 
+/**
+ * Pools one session may wait in. Keeps its PoolStatusUpdate far below
+ * {@link MAX_FRAME_PAYLOAD_BYTES}.
+ */
+export const MAX_POOLS_PER_SESSION = 32;
+
 /** Reject framed payloads larger than this (DoS guard). */
 export const MAX_FRAME_PAYLOAD_BYTES = 200 * 1024;
 

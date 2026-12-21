@@ -31,6 +31,7 @@ import {
     DEFAULT_MIN_PLAYERS,
     MAX_BLAME_OPENING_MS,
     MAX_BLAME_SEND_MS,
+    MAX_POOLS_PER_SESSION,
     NUM_COMPONENTS,
     PROTOCOL_VERSION,
 } from '../protocol/constants.js';
@@ -927,7 +928,7 @@ export class FusionCoordinator {
         field: string,
         payload: Record<string, unknown>,
     ): Promise<void> {
-        session.sendChain = session.sendChain.then(async () => {
+        const sent = session.sendChain.then(async () => {
             if (session.conn.destroyed) {
                 throw new Error('Connection closed');
             }
@@ -935,7 +936,9 @@ export class FusionCoordinator {
                 encodeMessage(session.types.ServerMessage, field, payload),
             );
         });
-        return session.sendChain;
+        // The caller sees a failure; later messages must still go out
+        session.sendChain = sent.catch(() => undefined);
+        return sent;
     }
 
     /** Live covert sockets, for tests and monitoring. */
@@ -1385,6 +1388,9 @@ export class FusionCoordinator {
         if (!Array.isArray(pools) || pools.length === 0) {
             return 'No pools';
         }
+        if (pools.length > MAX_POOLS_PER_SESSION) {
+            return `too many pools, the limit is ${MAX_POOLS_PER_SESSION}`;
+        }
         const parsed: { tokenId: string; atomTier: bigint }[] = [];
         for (const raw of pools) {
             if (raw === null || typeof raw !== 'object') {
@@ -1448,35 +1454,11 @@ export class FusionCoordinator {
         }
     }
 
+    /**
+     * Send every waiting session the size of the pools it joined. Other
+     * pools are left out, so peers cannot grow each other's message.
+     */
     private async broadcastPoolStatus(): Promise<void> {
-        const byKey = new Map<
-            string,
-            { tokenId: string; atomTier: bigint; players: number }
-        >();
-        for (const session of this.sessions.values()) {
-            for (const j of session.joined) {
-                const key = `${j.tokenId}:${j.atomTier}`;
-                const size = this.matcher.size(j.tokenId, j.atomTier);
-                byKey.set(key, {
-                    tokenId: j.tokenId,
-                    atomTier: j.atomTier,
-                    players: size,
-                });
-            }
-        }
-        const statuses = [...byKey.values()].map(e => ({
-            key: {
-                tokenId: Buffer.from(tokenIdToBytes(e.tokenId)),
-                atomTier: e.atomTier,
-            },
-            status: {
-                players: e.players,
-                minPlayers: this.opts.minPlayers ?? DEFAULT_MIN_PLAYERS,
-            },
-        }));
-        if (statuses.length === 0) {
-            return;
-        }
         const inRound = new Set(this.activeRound?.playerIds ?? []);
         await Promise.all(
             [...this.sessions.values()]
@@ -1486,9 +1468,22 @@ export class FusionCoordinator {
                         !inRound.has(session.playerId),
                 )
                 .map(session =>
-                    this.send(session, 'poolstatusupdate', { statuses }).catch(
-                        () => undefined,
-                    ),
+                    this.send(session, 'poolstatusupdate', {
+                        statuses: session.joined.map(j => ({
+                            key: {
+                                tokenId: Buffer.from(tokenIdToBytes(j.tokenId)),
+                                atomTier: j.atomTier,
+                            },
+                            status: {
+                                players: this.matcher.size(
+                                    j.tokenId,
+                                    j.atomTier,
+                                ),
+                                minPlayers:
+                                    this.opts.minPlayers ?? DEFAULT_MIN_PLAYERS,
+                            },
+                        })),
+                    }).catch(() => undefined),
                 ),
         );
     }
