@@ -151,6 +151,7 @@ export default function PoweringPayments() {
             src="/powering-payments-bg.jpg"
             alt="Powering Internet-Scale Payments"
             fill
+            quality={90}
             className="object-contain"
             sizes="(max-width: 1024px) 100vw, 550px"
           />

@@ -16,6 +16,8 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   devIndicators: false,
   images: {
+    // 90 is used by the sharper Powering Payments background
+    qualities: [75, 90],
     remotePatterns: [strapi, strapiScorecard],
   },
   redirects,
