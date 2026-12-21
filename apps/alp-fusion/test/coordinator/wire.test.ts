@@ -13,6 +13,7 @@ import {
     SEND_STR,
     sha256,
     shaRmd160,
+    toHex,
     Tx,
 } from 'ecash-lib';
 
@@ -156,6 +157,7 @@ function chainFor(
                     : Buffer.from(inp.prevOut.txid).toString('hex');
             place(txid, inp.prevOut.outIdx, {
                 sats: inp.sats,
+                outputScript: toHex(inp.script.bytecode),
                 token: {
                     tokenId: TOKEN_ID,
                     tokenType: { protocol: 'ALP' },
@@ -169,7 +171,10 @@ function chainFor(
                 typeof inp.prevOut.txid === 'string'
                     ? inp.prevOut.txid
                     : Buffer.from(inp.prevOut.txid).toString('hex');
-            place(txid, inp.prevOut.outIdx, { sats: inp.sats });
+            place(txid, inp.prevOut.outIdx, {
+                sats: inp.sats,
+                outputScript: toHex(inp.script.bytecode),
+            });
         }
     }
     if (lie) {

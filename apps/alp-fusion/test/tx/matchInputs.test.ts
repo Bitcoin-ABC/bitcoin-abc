@@ -3,7 +3,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 import { expect } from 'chai';
-import { Ecc, Script, shaRmd160 } from 'ecash-lib';
+import { Ecc, Script, shaRmd160, toHex } from 'ecash-lib';
 
 import { contributionToComponents } from '../../src/protocol/components.js';
 import type {
@@ -38,6 +38,10 @@ function keypair(tag: number): { sk: Uint8Array; pubkey: Uint8Array } {
 function scriptFromPub(pubkey: Uint8Array): Script {
     return Script.p2pkh(shaRmd160(pubkey));
 }
+
+/** Locking script hex of the {@link tokenIn} and {@link fuelIn} coins. */
+const TOKEN_SCRIPT = toHex(scriptFromPub(keypair(1).pubkey).bytecode);
+const FUEL_SCRIPT = toHex(scriptFromPub(keypair(2).pubkey).bytecode);
 
 function tokenOf(atoms: bigint, tokenId = TOKEN_ID): FusionChainToken {
     return {
@@ -126,12 +130,16 @@ describe('assertFusionInputsMatchChain', () => {
                 {
                     txid: 'aa'.repeat(32),
                     outIdx: 0,
-                    output: { sats: 546n, token: tokenOf(40n) },
+                    output: {
+                        sats: 546n,
+                        outputScript: TOKEN_SCRIPT,
+                        token: tokenOf(40n),
+                    },
                 },
                 {
                     txid: 'bb'.repeat(32),
                     outIdx: 1,
-                    output: { sats: 10_000n },
+                    output: { sats: 10_000n, outputScript: FUEL_SCRIPT },
                 },
             ]),
             TOKEN_ID,
@@ -150,7 +158,11 @@ describe('assertFusionInputsMatchChain', () => {
                 {
                     txid: 'aa'.repeat(32),
                     outIdx: 0,
-                    output: { sats: 546n, token: tokenOf(40n) },
+                    output: {
+                        sats: 546n,
+                        outputScript: TOKEN_SCRIPT,
+                        token: tokenOf(40n),
+                    },
                 },
             ]),
             /claimed 100 atoms, chain has ALP .* 40 atoms/,
@@ -168,7 +180,7 @@ describe('assertFusionInputsMatchChain', () => {
                 {
                     txid: 'aa'.repeat(32),
                     outIdx: 0,
-                    output: { sats: 546n },
+                    output: { sats: 546n, outputScript: TOKEN_SCRIPT },
                 },
             ]),
             /claimed 100 atoms, chain has no token/,
@@ -187,12 +199,20 @@ describe('assertFusionInputsMatchChain', () => {
                 {
                     txid: 'aa'.repeat(32),
                     outIdx: 0,
-                    output: { sats: 546n, token: tokenOf(40n) },
+                    output: {
+                        sats: 546n,
+                        outputScript: TOKEN_SCRIPT,
+                        token: tokenOf(40n),
+                    },
                 },
                 {
                     txid: 'bb'.repeat(32),
                     outIdx: 1,
-                    output: { sats: 10_000n, token: tokenOf(7n) },
+                    output: {
+                        sats: 10_000n,
+                        outputScript: FUEL_SCRIPT,
+                        token: tokenOf(7n),
+                    },
                 },
             ]),
             /fuel output carries ALP .* 7 atoms/,
@@ -213,6 +233,7 @@ describe('assertFusionInputsMatchChain', () => {
                     outIdx: 0,
                     output: {
                         sats: 546n,
+                        outputScript: TOKEN_SCRIPT,
                         token: tokenOf(40n),
                         spentBy: { txid: 'cc'.repeat(32), outIdx: 0 },
                     },
@@ -226,7 +247,11 @@ describe('assertFusionInputsMatchChain', () => {
                 {
                     txid,
                     outIdx: 0,
-                    output: { sats: 100n, token: tokenOf(40n) },
+                    output: {
+                        sats: 100n,
+                        outputScript: TOKEN_SCRIPT,
+                        token: tokenOf(40n),
+                    },
                 },
             ]),
             /claimed 546 sats, chain has 100/,
@@ -248,6 +273,7 @@ describe('assertFusionInputsMatchChain', () => {
                     outIdx: 0,
                     output: {
                         sats: 546n,
+                        outputScript: TOKEN_SCRIPT,
                         token: { ...tokenOf(40n), isMintBaton: true },
                     },
                 },
@@ -260,10 +286,49 @@ describe('assertFusionInputsMatchChain', () => {
                 {
                     txid,
                     outIdx: 0,
-                    output: { sats: 546n, token: tokenOf(40n, OTHER_TOKEN_ID) },
+                    output: {
+                        sats: 546n,
+                        outputScript: TOKEN_SCRIPT,
+                        token: tokenOf(40n, OTHER_TOKEN_ID),
+                    },
                 },
             ]),
             new RegExp(OTHER_TOKEN_ID),
+        );
+    });
+
+    it('rejects token and fuel coins that belong to another key', async () => {
+        const contrib: WireContribution = {
+            tokenInputs: [tokenIn(40n, 546n)],
+            tokenOutputs: [tokenOut(40n)],
+            fuelInputs: [fuelIn(10_000n)],
+        };
+        const coins = (tokenScript: string, fuelScript: string) =>
+            chainOf([
+                {
+                    txid: 'aa'.repeat(32),
+                    outIdx: 0,
+                    output: {
+                        sats: 546n,
+                        outputScript: tokenScript,
+                        token: tokenOf(40n),
+                    },
+                },
+                {
+                    txid: 'bb'.repeat(32),
+                    outIdx: 1,
+                    output: { sats: 10_000n, outputScript: fuelScript },
+                },
+            ]);
+        await expectReject(
+            contrib,
+            coins(FUEL_SCRIPT, FUEL_SCRIPT),
+            /aa:0: pubkey does not match the output script/,
+        );
+        await expectReject(
+            contrib,
+            coins(TOKEN_SCRIPT, TOKEN_SCRIPT),
+            /bb:1: pubkey does not match the output script/,
         );
     });
 

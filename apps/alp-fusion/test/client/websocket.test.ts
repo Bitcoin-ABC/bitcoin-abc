@@ -159,6 +159,7 @@ function chainFor(contribs: WireContribution[]): FusionChain {
                     : Buffer.from(inp.prevOut.txid).toString('hex');
             place(txid, inp.prevOut.outIdx, {
                 sats: inp.sats,
+                outputScript: toHex(inp.script.bytecode),
                 token: {
                     tokenId: TOKEN_ID,
                     tokenType: { protocol: 'ALP' },
@@ -172,7 +173,10 @@ function chainFor(contribs: WireContribution[]): FusionChain {
                 typeof inp.prevOut.txid === 'string'
                     ? inp.prevOut.txid
                     : Buffer.from(inp.prevOut.txid).toString('hex');
-            place(txid, inp.prevOut.outIdx, { sats: inp.sats });
+            place(txid, inp.prevOut.outIdx, {
+                sats: inp.sats,
+                outputScript: toHex(inp.script.bytecode),
+            });
         }
     }
     return {

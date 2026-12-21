@@ -10,6 +10,8 @@
  * Chronik colors from the real inputs, fails the section, and burns every
  * real atom of that token. Callers must run this before signing.
  */
+import { Script, shaRmd160, toHex } from 'ecash-lib';
+
 import { asBytes } from '../protocol/components.js';
 import { decodeComponent } from '../protocol/messages.js';
 
@@ -24,6 +26,8 @@ export interface FusionChainToken {
 /** One output from {@link FusionChain.tx}. */
 export interface FusionChainOutput {
     sats: bigint;
+    /** Locking script, hex */
+    outputScript: string;
     spentBy?: { txid: string; outIdx: number };
     token?: FusionChainToken;
 }
@@ -67,7 +71,9 @@ function claimedAtoms(input: Record<string, unknown>): bigint {
 }
 
 /**
- * Throw unless every input component's sats and token atoms match Chronik.
+ * Throw unless every input component's sats and token atoms match Chronik,
+ * and its pubkey can spend the coin. A signature is only checked against the
+ * claimed pubkey, so a coin of someone else would fail at broadcast.
  *
  * Fuel (no claimed atoms) must be an unspent non-token output. A token
  * input must be an unspent ALP output of `tokenId` with the same atom
@@ -122,6 +128,13 @@ export async function assertFusionInputsMatchChain(
         if (output.sats !== input.sats) {
             throw new Error(
                 `fusion input ${key}: claimed ${input.sats} sats, chain has ${output.sats}`,
+            );
+        }
+        const pubkey = asBytes(input.pubkey, 'input.pubkey');
+        const script = toHex(Script.p2pkh(shaRmd160(pubkey)).bytecode);
+        if (output.outputScript !== script) {
+            throw new Error(
+                `fusion input ${key}: pubkey does not match the output script`,
             );
         }
         if (atoms === 0n) {
