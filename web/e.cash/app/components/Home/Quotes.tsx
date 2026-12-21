@@ -1,4 +1,4 @@
-// Copyright (c) 2025 The Bitcoin developers
+// Copyright (c) 2026 The Bitcoin developers
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
@@ -17,6 +17,13 @@ type Quote = {
 };
 
 export const quotes: Quote[] = [
+  {
+    quote:
+      "eCash is the only network combining instant settlement, near-zero fees, quantum security, and smart-contract-free simplicity — making it one of the safest foundations for regulated, multi-currency stablecoins, and why we chose it for Firma.",
+    name: "Firma.cash",
+    title: "Stablecoin Platform",
+    image: "/firma-quote.png",
+  },
   {
     quote:
       "Of all the cryptocurrency nodes I have integrated into my pool, eCash has proven to be the most active and has the most dedicated team of maintainers.",
