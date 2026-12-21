@@ -100,8 +100,8 @@ class MyPluginPlugin(Plugin):
                 file=f,
             )
 
-        # Plugin matching ALP (SLP2) so coinbase ALP genesis runs through the
-        # plugin bridge with token_data attached.
+        # Plugin matching ALP (SLP2) that always fails, which stops the node. The
+        # only ALP tx in this test is a coinbase, so it must never run.
         alp_plugin_module = os.path.join(plugins_dir, "alp_plugin.py")
         with open(alp_plugin_module, "w", encoding="utf-8") as f:
             print(
@@ -116,7 +116,7 @@ class AlpPluginPlugin(Plugin):
         return '0.1.0'
 
     def run(self, tx):
-        return []
+        raise ValueError('Plugin ran on a coinbase tx')
 """,
                 file=f,
             )
@@ -466,7 +466,7 @@ class AlpPluginPlugin(Plugin):
             tx3_plugin_outputs[1:],
         )
 
-        # RCoinbase with ALP genesis OP_RETURN while an ALP plugin is loaded
+        # Plugins don't run on a coinbase, even if it matches their LOKAD ID
         peer = node.add_p2p_connection(P2PDataStore())
         tip = node.getbestblockhash()
         height = node.getblockcount() + 1
@@ -487,7 +487,7 @@ class AlpPluginPlugin(Plugin):
         block.solve()
         peer.send_blocks_and_test([block], node)
 
-        # Node must still be responsive; coinbase is queryable with ALP entry
+        # The node is still running, and the coinbase is indexed as an ALP genesis
         proto_cb = chronik.tx(coinbase_tx.txid_hex).ok()
         assert_equal(len(proto_cb.token_entries), 1)
         assert_equal(proto_cb.token_entries[0].tx_type, pb.GENESIS)

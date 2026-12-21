@@ -192,9 +192,12 @@ impl<'a> PluginsWriter<'a> {
             return Ok(BTreeMap::new());
         }
 
-        // Filter out txs that don't match any plugin
+        // Filter out txs that don't match any plugin.
+        // Also skip the coinbase tx, its scriptSig is arbitrary data that may
+        // not be valid Script.
         let plugin_txs = txs
             .iter()
+            .filter(|tx| !tx.is_coinbase)
             .filter(|tx| {
                 parse_tx_lokad_ids(tx.tx)
                     .any(|lokad_id| self.ctx.has_plugin_with_lokad_id(lokad_id))
@@ -936,15 +939,25 @@ class FailPlugin(Plugin):
         metas[2].1.sync_height = -1;
         assert_eq!(plugins_reader.metas()?, metas);
 
+        // Plugins don't run on coinbase txs, so a failing one has no effect
+        let coinbase_block =
+            [make_tx(0, [], 1, Script::new(b"\x6a\x04FAIL"[..].into()))];
+        connect_block(&coinbase_block, &ProcessedTokenTxBatch::default())?;
+        assert_eq!(plugins_reader.plugin_output(&db_outpoint(0, 1))?, None);
+        disconnect_block(&coinbase_block)?;
+
         assert_eq!(
             connect_block(
-                &[make_tx(0, [], 1, Script::new(b"\x6a\x04FAIL"[..].into()))],
+                &[
+                    make_tx(0, [], 1, Script::default()),
+                    make_tx(1, [], 1, Script::new(b"\x6a\x04FAIL"[..].into())),
+                ],
                 &ProcessedTokenTxBatch::default(),
             )
             .unwrap_err()
             .to_string(),
             "Plugin \"fail\" failed indexing tx \
-             0000000000000000000000000000000000000000000000000000000000000000: \
+             0101010101010101010101010101010101010101010101010101010101010101: \
              Exception: ValueError: Failure"
         );
 

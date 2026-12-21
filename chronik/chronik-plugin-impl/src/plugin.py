@@ -31,6 +31,10 @@ class Plugin(ABC):
     def version(self) -> str:
         pass
 
+    # Called for each tx that has the plugin's LOKAD ID, except coinbase txs.
+    # Plugins never run on coinbase txs, so they can't index coinbase outputs.
+    # Output scripts may be invalid Script. If run parses them, it must handle
+    # CScriptInvalidError.
     @abstractmethod
     def run(self, tx) -> list[PluginOutput]:
         pass
