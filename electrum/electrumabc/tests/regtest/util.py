@@ -23,6 +23,8 @@ ELECTRUMABC_COMMAND = os.path.join(ELECTRUM_ROOT, "electrum-abc")
 DEFAULT_TIMEOUT = 10
 DEFAULT_POLL_INTERVAL = 0.1
 
+SUBPROCESS_TIMEOUT = 60
+
 COINBASE_MATURITY = 100
 
 
@@ -134,6 +136,7 @@ def start_ec_daemon(
             "start",
         ],
         check=True,
+        timeout=SUBPROCESS_TIMEOUT,
     )
     result = poll_for_answer(EC_DAEMON_RPC_URL, request("version"))
 

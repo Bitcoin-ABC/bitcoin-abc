@@ -35,7 +35,7 @@ import unittest
 
 from ... import mnemo
 from .framework import ElectrumABCTestCase
-from .util import ELECTRUMABC_COMMAND, rpc
+from .util import ELECTRUMABC_COMMAND, SUBPROCESS_TIMEOUT, rpc
 
 
 class TestRPCWalletManagement(ElectrumABCTestCase):
@@ -136,6 +136,7 @@ class TestRPCWalletManagement(ElectrumABCTestCase):
                 "load_wallet",
             ],
             check=True,
+            timeout=SUBPROCESS_TIMEOUT,
         )
         assert [w["path"] for w in rpc("list_wallets")] == [path]
         assert rpc("getbalance") == balance
@@ -155,6 +156,7 @@ class TestRPCWalletManagement(ElectrumABCTestCase):
                 "load_wallet",
             ],
             check=True,
+            timeout=SUBPROCESS_TIMEOUT,
         )
         assert sorted(w["path"] for w in rpc("list_wallets")) == sorted(
             [path, other_path]
