@@ -1,6 +1,6 @@
 {
     "name": "cashtab",
-    "version": "5.30.10",
+    "version": "5.30.11",
     "private": true,
     "type": "module",
     "scripts": {

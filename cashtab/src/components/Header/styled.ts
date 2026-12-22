@@ -377,6 +377,9 @@ export const BalanceToggleArea = styled.div`
     flex-direction: column;
     justify-content: center;
     flex-shrink: 0;
+    /* No wider than the card, so a long "% staked" line ends in an ellipsis */
+    min-width: 0;
+    max-width: 100%;
     /* BalanceRow: text-2xl @ line-height 1em; StakedPercent: base * base line-height */
     height: calc(
         var(--text-2xl) + (var(--text-base) * var(--text-base--line-height))
